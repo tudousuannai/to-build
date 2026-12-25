@@ -53,3 +53,9 @@ config.thresholds_mm 可配置 normal_max 和 severe_min，默认分别为 30 �
 一面墙的一对确认墙面对应一个厚度。连续墙可由多个 W 对象组成，分别保留实测厚度。layout.continuations 可确认两段之间的横截面。每条声明包含两个 walls 编号、共同的 inner_join 和按墙编号顺序提供的 outer_ends。三点的沿墙坐标由已确认横截面严格对齐。报告的 connections 保留原始连接编号并以 step 标记外侧台阶。
 
 在 layout 输入中，thickness 测量必须沿同一面墙的法线，引用该墙的两道墙面。报告的 reference_faces 逐端记录引用的 W 编号和 inner 或 outer 墙面。净距和跨段总长继续使用各自明确的参考点。
+
+## T08 门窗矩形
+
+layout.openings 由 O 编号、所属 wall 和按西南、东南、东北、西北排列的四个独立 corners 构成。depth_mode 默认 wall，洞口进深跟随两道墙面。设为 independent 时，用 anchor_face 固定 inner 或 outer 参考面，并用实测约束进深。使用 opening_width 录入沿墙宽度，opening_depth 录入法向进深，offset 录入墙角到洞口边的定位尺寸。
+
+输出 openings 保留稳定编号、所属墙、角点、实际宽度和进深。校核矩形的可用墙段范围及相互重叠。正式图层、填充和墙线表达仍等待授权样图。

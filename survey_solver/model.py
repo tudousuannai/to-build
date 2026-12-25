@@ -7,6 +7,7 @@ import re
 
 from .constraints import Coordinate, Difference, ORIGIN
 from .geometry import Room, Wall
+from .openings import Opening
 
 AXES = ("x", "y")
 DEFAULT_WEIGHTS = {"high": Fraction(4), "normal": Fraction(1), "low": Fraction(1, 4)}
@@ -108,6 +109,7 @@ class Layout:
     walls: tuple[Wall, ...]
     rooms: tuple[Room, ...]
     continuations: tuple[Continuation, ...]
+    openings: tuple[Opening, ...]
 
     @classmethod
     def parse(cls, source: object) -> "Layout":
@@ -156,11 +158,23 @@ class Layout:
         pairs = {frozenset(item.walls) for item in continuations}
         if len(pairs) != len(continuations):
             raise InvalidProject("layout.continuations repeats a wall pair")
+        opening_rows = data.get("openings", [])
+        if not isinstance(opening_rows, list):
+            raise InvalidProject("layout.openings must be an array")
+        openings = tuple(sorted((_opening(row, by_id) for row in opening_rows),
+                                key=lambda item: item.id))
+        if len({item.id for item in openings}) != len(openings):
+            raise InvalidProject("layout.openings contains a duplicate identifier")
+        for item in openings:
+            if points.intersection(item.corners):
+                raise InvalidProject(f"{item.id}.corners must have independent point identifiers")
+            points.update(item.corners)
         return cls(tuple(sorted(walls, key=lambda item: item.id)),
-                   tuple(sorted(rooms, key=lambda item: item.id)), continuations)
+                   tuple(sorted(rooms, key=lambda item: item.id)), continuations, openings)
 
     def point_ids(self) -> set[str]:
-        return {point for wall in self.walls for point in wall.inner + wall.outer}
+        return ({point for wall in self.walls for point in wall.inner + wall.outer}
+                | {point for item in self.openings for point in item.corners})
 
     def equalities(self) -> list[Difference]:
         equalities = []
@@ -177,6 +191,9 @@ class Layout:
             for outer in item.outer_ends:
                 equalities.append(Difference((item.inner_join, axis), (outer, axis), Fraction(),
                                              "/".join(item.walls) + ":continuation"))
+        walls = {wall.id: wall for wall in self.walls}
+        for item in self.openings:
+            equalities.extend(item.equalities(walls[item.wall]))
         return equalities
 
     def required_spans(self) -> list[tuple[Coordinate, Coordinate, str]]:
@@ -186,6 +203,14 @@ class Layout:
             inside, outside = (wall.inner[0], axis), (wall.outer[0], axis)
             first, second = (outside, inside) if wall.outer_side == "negative" else (inside, outside)
             spans.append((first, second, "thickness"))
+        walls = {wall.id: wall for wall in self.walls}
+        for item in self.openings:
+            wall = walls[item.wall]
+            width, depth = item.spans(wall)
+            spans.append((*width, "opening_width"))
+            if item.depth_mode == "independent":
+                spans.append((*depth, "opening_depth"))
+            spans.append(((wall.inner[0], width[0][1]), width[0], "offset"))
         return spans
 
     def face_refs(self, point: str) -> list[dict[str, str]]:
@@ -195,7 +220,11 @@ class Layout:
                 if point in face]
 
     def check_measurement(self, item: Measurement) -> None:
-        if item.source["kind"] != "thickness":
+        kind = item.source["kind"]
+        if kind in ("opening_width", "opening_depth"):
+            self._check_opening_measurement(item)
+            return
+        if kind != "thickness":
             return
         equation = item.equation
         start, axis = equation.start
@@ -208,6 +237,36 @@ class Layout:
                 return
         raise InvalidProject(f"{equation.label} thickness must reference opposite faces of the "
                              "same confirmed wall in its normal direction")
+
+    def _check_opening_measurement(self, item: Measurement) -> None:
+        equation = item.equation
+        start, axis = equation.start
+        end, _ = equation.end
+        directions = {wall.id: wall.direction for wall in self.walls}
+        for opening in self.openings:
+            tangent = "x" if directions[opening.wall] == "horizontal" else "y"
+            sw, se, ne, nw = opening.corners
+            allowed = ((sw, se), (nw, ne)) if axis == "x" else ((sw, nw), (se, ne))
+            expected_axis = tangent if item.source["kind"] == "opening_width" else (
+                "y" if tangent == "x" else "x"
+            )
+            if axis == expected_axis and (start, end) in allowed:
+                return
+        raise InvalidProject(f"{equation.label} must reference the measured faces of one confirmed opening")
+
+
+def _opening(source: object, walls: dict[str, Wall]) -> Opening:
+    row = _object(source, "opening")
+    identifier = _identifier(row.get("id"), "O", "opening.id")
+    wall = _identifier(row.get("wall"), "W", f"{identifier}.wall")
+    if wall not in walls:
+        raise InvalidProject(f"{identifier}.wall must reference a confirmed wall")
+    corners = _four_ids(row.get("corners"), "P", f"{identifier}.corners")
+    mode = row.get("depth_mode", "wall")
+    anchor = row.get("anchor_face", "inner")
+    if mode not in ("wall", "independent") or anchor not in ("inner", "outer"):
+        raise InvalidProject(f"{identifier} requires a wall/independent depth and inner/outer anchor face")
+    return Opening(identifier, wall, corners, mode, anchor)
 
 
 def _continuation(source: object, walls: dict[str, Wall]) -> Continuation:
@@ -289,6 +348,8 @@ class Project:
         if isinstance(shape, Layout):
             for item in measurements:
                 shape.check_measurement(item)
+        elif any(item.source["kind"] in ("opening_width", "opening_depth") for item in measurements):
+            raise InvalidProject("Opening measurements require a confirmed layout opening")
         config = _object(data.get("config", {}), "config")
         weights = _object(config.get("weights", {}), "config.weights")
         effective_weights = dict(DEFAULT_WEIGHTS)
@@ -335,8 +396,8 @@ def _measurement(value: object, point_ids: set[str]) -> Measurement:
     axis = raw.get("axis")
     if axis not in AXES:
         raise InvalidProject(f"{identifier}.axis must be x or y")
-    if raw.get("kind") not in ("clear", "thickness", "span", "offset"):
-        raise InvalidProject(f"{identifier}.kind must be clear, thickness, span or offset")
+    if raw.get("kind") not in ("clear", "thickness", "span", "offset", "opening_width", "opening_depth"):
+        raise InvalidProject(f"{identifier}.kind is unsupported")
     start = raw.get("from")
     end = raw.get("to")
     for reference in (start, end):

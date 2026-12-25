@@ -5,6 +5,7 @@ from fractions import Fraction
 from .constraints import Conflict, Difference, ORIGIN
 from .geometry import validate_layout
 from .model import AXES, InvalidProject, Layout, Measurement, Project
+from .openings import describe_openings
 from .weighted import Fit, fit
 
 
@@ -86,6 +87,9 @@ def _needed_measurements(project: Project, result: Fit) -> list[dict]:
     needed = [{"axis": start[1], "from": start[0], "to": end[0], "kind": kind}
               for start, end, kind in spans]
     if isinstance(project.shape, Layout):
+        for suggestion in needed:
+            if suggestion["kind"] == "offset":
+                suggestion["order_confirmation_required"] = True
         covered = {result.group(variable) for start, end, _ in spans for variable in (start, end)}
         for variable in sorted(project.coordinates()):
             group = result.group(variable)
@@ -217,7 +221,7 @@ def _geometry(project: Project, result: Fit) -> tuple[dict, list[dict]]:
     shape = project.shape
     if not isinstance(shape, Layout):
         points, walls = _rectangle_geometry(project, result)
-        return {"points": points, "walls": walls, "rooms": {}, "connections": []}, []
+        return {"points": points, "walls": walls, "rooms": {}, "connections": [], "openings": {}}, []
     exact = {point: tuple(result.coordinate((point, axis)) for axis in AXES)
              for point in sorted(shape.point_ids())}
     diagnostics = validate_layout(exact, shape.walls, shape.rooms,
@@ -237,7 +241,14 @@ def _geometry(project: Project, result: Fit) -> tuple[dict, list[dict]]:
     rooms = {room.id: {"boundary": list(room.boundary)} for room in shape.rooms}
     connections, connection_problems = _connections(shape, result)
     diagnostics.extend(connection_problems)
-    return {"points": points, "walls": walls, "rooms": rooms, "connections": connections}, diagnostics
+    openings, opening_problems = describe_openings(shape.openings, {wall.id: wall for wall in shape.walls}, result)
+    diagnostics.extend(opening_problems)
+    for record in openings.values():
+        for field in ("width_mm", "depth_mm"):
+            if record[field] is not None:
+                record[field] = _json_number(record[field])
+    return {"points": points, "walls": walls, "rooms": rooms, "connections": connections,
+            "openings": openings}, diagnostics
 
 
 def _connections(shape: Layout, result: Fit) -> tuple[list[dict], list[dict]]:
