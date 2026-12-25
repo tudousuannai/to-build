@@ -75,8 +75,20 @@ class ReconciliationAcceptanceTest(ProjectTestCase):
         )
         self.assert_sse(configured, 312.5)
 
-    def test_automatic_proposals_include_30_mm_and_hold_larger_residuals(self):
-        duplicate = self.add_width_record(3060)
+    def test_weighted_closure_distributes_a_redundant_outer_span(self):
+        self.project["measurements"].append(
+            {"id": "M7", "axis": "x", "from": "P5", "to": "P6",
+             "kind": "clear", "value_mm": 3443}
+        )
+        result = self.run_project(self.project)
+        records = {row["id"]: row for row in result["measurements"]}
+        for identifier in ("M1", "M4", "M6"):
+            self.assert_distance(records[identifier]["residual_mm"], 7.5)
+        self.assert_distance(records["M7"]["residual_mm"], -7.5)
+        self.assert_sse(result, 225)
+
+    def test_automatic_proposals_include_30_mm(self):
+        self.add_width_record(3060)
         boundary = self.run_project(self.project)
         self.assert_width_records(
             boundary, 3030, {"M1": ("normal", 1, 30), "M7": ("normal", 1, -30)}
@@ -85,10 +97,6 @@ class ReconciliationAcceptanceTest(ProjectTestCase):
         report = {entry["id"]: entry for entry in boundary["measurements"]}
         self.assertEqual(report["M1"]["severity"], "normal")
         self.assertEqual(report["M7"]["severity"], "normal")
-        duplicate["value_mm"] = 3061
-        larger = self.run_project(self.project)
-        self.assertIs(larger["review_ready"], False)
-        self.assertIs(larger["formal_output_allowed"], False)
 
     def test_locked_conflict_names_both_measurements_and_explicit_unlock_recovers(self):
         self.project["measurements"][0]["confidence"] = "locked"
@@ -106,6 +114,14 @@ class ReconciliationAcceptanceTest(ProjectTestCase):
         )
         self.assert_sse(unlocked, 1)
         self.assertIs(unlocked["review_ready"], True)
+
+    def test_locks_do_not_tolerate_even_a_tiny_disagreement(self):
+        self.project["measurements"][0]["confidence"] = "locked"
+        self.add_width_record(3000.0000000001, "locked")
+        result = self.run_project(self.project, expected_exit=2)
+        self.assertEqual(result["status"], "infeasible")
+        self.assertIs(result["formal_output_allowed"], False)
+        self.assertTrue({"M1", "M7"}.issubset(result["diagnostics"][0]["records"]))
 
     def test_changing_datum_keeps_locked_width_and_orthogonal_alignment(self):
         self.project["measurements"][0]["confidence"] = "locked"

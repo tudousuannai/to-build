@@ -115,7 +115,10 @@ class RectangleAcceptanceTest(ProjectTestCase):
 
     def test_missing_measurement_is_diagnosed(self):
         self.project["measurements"].pop(1)
-        self.assert_invalid_project()
+        result = self.run_project(self.project, expected_exit=2)
+        self.assertEqual(result["status"], "underdetermined")
+        self.assertIs(result["formal_output_allowed"], False)
+        self.assertIn("P4.y", result["diagnostics"][0]["coordinates"])
 
     def test_invalid_lengths_are_diagnosed(self):
         for illegal in (None, "3000", True, 0, -1):
