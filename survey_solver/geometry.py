@@ -58,6 +58,7 @@ def validate_layout(
     min_wall_thickness: Fraction | None = None,
     max_wall_thickness: Fraction | None = None,
     confirmed_contacts: set[frozenset[str]] | None = None,
+    step_edges: tuple[tuple[str, str], ...] = (),
 ) -> list[dict]:
     """Find exact geometric violations without inventing anchors or connections.
 
@@ -81,6 +82,7 @@ def validate_layout(
         if strip:
             strips[wall.id] = strip
     _wall_intersections(faces, strips, contacts, diagnostics)
+    _step_intersections(step_edges, known, faces, contacts, diagnostics)
     can_trace_faces = not diagnostics and all(edge_id in known for edge in faces for edge_id in edge)
 
     polygons = {}
@@ -185,10 +187,8 @@ def _wall_intersections(faces, strips, contacts, diagnostics):
         if intersection is None:
             continue
         shared = set(first.references).intersection(second.references)
-        if intersection == "point":
-            if shared or any(frozenset((left, right)) in contacts
-                             for left in first.references for right in second.references):
-                continue
+        if intersection == "point" and _confirmed_touch(first.references, second.references, contacts):
+            continue
         if (intersection == "overlap" and len(shared) == 2 and first.wall != second.wall
                 and first.material_positive != second.material_positive):
             continue
@@ -202,6 +202,44 @@ def _wall_intersections(faces, strips, contacts, diagnostics):
     for (first, strip), (second, other) in combinations(strips.items(), 2):
         if _strips_overlap(strip, other):
             diagnostics.append(_issue("wall_overlap", "Wall material interiors overlap.", walls=[first, second]))
+
+
+def _confirmed_touch(first, second, contacts):
+    return any(left == right or frozenset((left, right)) in contacts
+               for left in first for right in second)
+
+
+def _step_intersections(step_edges, known, faces, contacts, diagnostics):
+    visible = []
+    for start, end in sorted(step_edges):
+        if start not in known or end not in known or known[start] == known[end]:
+            continue
+        segment = _make_segment(known[start], known[end])
+        if segment is None:
+            diagnostics.append(_issue("invalid_wall_continuation", "A wall thickness step must be orthogonal.",
+                                      points=[start, end]))
+            continue
+        visible.append(((start, end), segment))
+    for references, step in visible:
+        for entries in faces.values():
+            for face in entries:
+                if face.segment is None:
+                    continue
+                intersection = _intersection(step, face.segment)
+                if intersection == "overlap" or (intersection == "point" and not _confirmed_touch(
+                    references, face.references, contacts
+                )):
+                    diagnostics.append(_issue("invalid_wall_step_intersection",
+                                              "A thickness step intersects a wall face outside a confirmed endpoint.",
+                                              step=list(references), points=list(face.references), walls=[face.wall]))
+    for (first_refs, first), (second_refs, second) in combinations(visible, 2):
+        intersection = _intersection(first, second)
+        if intersection == "overlap" or (intersection == "point" and not _confirmed_touch(
+            first_refs, second_refs, contacts
+        )):
+            diagnostics.append(_issue("invalid_wall_step_intersection",
+                                      "Thickness steps intersect outside a confirmed endpoint.",
+                                      step=list(first_refs), points=list(second_refs)))
 
 
 def _strips_overlap(first, second):
