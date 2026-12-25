@@ -1,0 +1,47 @@
+"""Command-line entry point for the offline JSON solver."""
+
+import argparse
+import json
+import math
+from pathlib import Path
+
+from .solver import invalid, solve
+
+
+def _finite_float(value: str) -> float:
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError(f"Non-finite JSON number: {value}")
+    return number
+
+
+def _unique_object(pairs: list[tuple[str, object]]) -> dict:
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"Duplicate JSON field: {key}")
+        result[key] = value
+    return result
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Solve a local millimetre survey project.")
+    parser.add_argument("project", type=Path, help="Path to a UTF-8 JSON project")
+    args = parser.parse_args()
+    try:
+        source = json.loads(
+            args.project.read_text(encoding="utf-8-sig"),
+            parse_float=_finite_float,
+            parse_constant=_finite_float,
+            object_pairs_hook=_unique_object,
+        )
+    except (OSError, ValueError) as error:
+        result = invalid(str(error), code="unreadable_project")
+    else:
+        result = solve(source)
+    print(json.dumps(result, sort_keys=True, allow_nan=False))
+    return 0 if result["status"] == "candidate" else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
