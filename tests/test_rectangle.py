@@ -13,7 +13,7 @@ FIXTURE = ROOT / "examples" / "rectangle.json"
 TOLERANCE_MM = 1e-7
 
 
-class RectangleAcceptanceTest(unittest.TestCase):
+class ProjectTestCase(unittest.TestCase):
     def setUp(self):
         self.project = json.loads(FIXTURE.read_text(encoding="utf-8"))
 
@@ -37,6 +37,8 @@ class RectangleAcceptanceTest(unittest.TestCase):
     def assert_distance(self, actual, expected):
         self.assertAlmostEqual(actual, expected, delta=TOLERANCE_MM)
 
+
+class RectangleAcceptanceTest(ProjectTestCase):
     def test_solves_both_closed_boundaries_and_traces_all_measurements(self):
         output = self.run_project(self.project)
         self.assertEqual(output["status"], "candidate")
