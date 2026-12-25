@@ -18,7 +18,7 @@ class ProjectTestCase(unittest.TestCase):
     def setUp(self):
         self.project = json.loads(FIXTURE.read_text(encoding="utf-8"))
 
-    def run_project(self, project, expected_exit=0):
+    def run_project(self, project, expected_exit=0, arguments=()):
         project = deepcopy(project)
         config = project.setdefault("config", {})
         if isinstance(config, dict):
@@ -28,7 +28,7 @@ class ProjectTestCase(unittest.TestCase):
             original = json.dumps(project)
             input_file.write_text(original, encoding="utf-8")
             result = subprocess.run(
-                [sys.executable, "-m", "survey_solver", str(input_file)],
+                [sys.executable, "-m", "survey_solver", str(input_file), *arguments],
                 cwd=ROOT,
                 capture_output=True,
                 check=False,
