@@ -3,7 +3,8 @@
 from fractions import Fraction
 
 from .constraints import Conflict, Difference, ORIGIN
-from .model import AXES, InvalidProject, Measurement, Project
+from .geometry import validate_layout
+from .model import AXES, InvalidProject, Layout, Measurement, Project
 from .weighted import Fit, fit
 
 
@@ -43,41 +44,60 @@ def _solve(project: Project) -> dict:
         return {**failure, "units": "mm", "datum": project.datum,
                 "measurements": _measurement_report(project, None)}
 
-    points, walls = _geometry(project, result)
+    points, walls, rooms, diagnostics = _geometry(project, result)
     missing = [f"{point}.{axis}" for point, axis in sorted(coordinates)
                if (point, axis) != ORIGIN and result.coordinate((point, axis)) is None]
     report = _measurement_report(project, result)
-    _apply_review_policy(project, result, report, hard, soft, bool(missing))
-    diagnostics = []
+    geometry_valid = not diagnostics
+    _apply_review_policy(project, result, report, hard, soft, bool(missing) or not geometry_valid)
     if missing:
-        needed = [
-            {"axis": start[1], "from": start[0], "to": end[0], "kind": kind}
-            for start, end, kind in project.rectangle.required_spans()
-            if result.difference(start, end) is None
-        ]
         diagnostics.append({
             "code": "missing_measurements",
             "message": "Additional projections are required to determine this geometry.",
             "coordinates": missing,
-            "needed_measurements": needed,
+            "needed_measurements": _needed_measurements(project, result),
         })
+    status = "candidate"
+    if not geometry_valid:
+        status = "invalid_geometry"
+    elif missing:
+        status = "underdetermined"
     return {
-        "status": "underdetermined" if missing else "candidate",
+        "status": status,
         "units": "mm",
         "datum": project.datum,
         "points": points,
         "walls": walls,
+        "rooms": rooms,
         "measurements": report,
         "weighted_sse_mm2": _json_number(result.weighted_sse),
         "effective_weights": {level: float(weight) for level, weight in project.weights.items()},
         "thresholds_mm": {"normal_max": float(project.normal_max),
                           "severe_min": float(project.severe_min)},
-        "review_ready": not missing and all(
+        "review_ready": status == "candidate" and all(
             row["decision"] in ("auto_proposed", "medium_eligible") for row in report
         ),
         "formal_output_allowed": False,
         "diagnostics": diagnostics,
     }
+
+
+def _needed_measurements(project: Project, result: Fit) -> list[dict]:
+    spans = [(start, end, kind) for start, end, kind in project.shape.required_spans()
+             if result.difference(start, end) is None]
+    needed = [{"axis": start[1], "from": start[0], "to": end[0], "kind": kind}
+              for start, end, kind in spans]
+    if isinstance(project.shape, Layout):
+        covered = {result.group(variable) for start, end, _ in spans for variable in (start, end)}
+        for variable in sorted(project.coordinates()):
+            group = result.group(variable)
+            if result.coordinate(variable) is not None or group in covered:
+                continue
+            covered.add(group)
+            point, axis = variable
+            needed.append({"axis": axis, "from": project.datum["point"], "to": point,
+                           "kind": "offset", "order_confirmation_required": True})
+    return needed
 
 
 def _measurement_report(project: Project, result: Fit | None) -> list[dict]:
@@ -142,7 +162,7 @@ def _apply_review_policy(
         if row["severity"] != "medium":
             continue
         if incomplete:
-            row["reason"] = "Cannot compare complete geometry until missing measurements are supplied."
+            row["reason"] = "The comparison requires valid and complete geometry."
             row["related_records"] = [row["id"]]
             continue
         comparison, eligible, reason, related = _compare(project, adjusted, item, hard, soft, severe)
@@ -170,8 +190,10 @@ def _compare(
         related.update(retained.records)
         return comparison, False, "Retaining this reading conflicts with a hard constraint.", sorted(related)
     try:
-        _geometry(project, retained)
+        _, _, _, problems = _geometry(project, retained)
     except (InvalidProject, OverflowError):
+        return comparison, False, "Retaining this reading produces invalid geometry.", sorted(related)
+    if problems:
         return comparison, False, "Retaining this reading produces invalid geometry.", sorted(related)
     comparison["retained_feasible"] = True
     comparison["retained_sse_mm2"] = _json_number(retained.weighted_sse)
@@ -188,8 +210,30 @@ def _compare(
     return comparison, True, "Adjusting reduces the weighted objective without creating a severe residual.", sorted(related)
 
 
-def _geometry(project: Project, result: Fit) -> tuple[dict, dict]:
-    rectangle = project.rectangle
+def _geometry(project: Project, result: Fit) -> tuple[dict, dict, dict, list[dict]]:
+    shape = project.shape
+    if not isinstance(shape, Layout):
+        points, walls = _rectangle_geometry(project, result)
+        return points, walls, {}, []
+    exact = {point: tuple(result.coordinate((point, axis)) for axis in AXES)
+             for point in sorted(shape.point_ids())}
+    diagnostics = validate_layout(exact, shape.walls, shape.rooms,
+                                  min_wall_thickness=project.thickness_min,
+                                  max_wall_thickness=project.thickness_max)
+    points = {point: [_public_coordinate(value) for value in xy] for point, xy in exact.items()}
+    walls = {}
+    for wall in shape.walls:
+        axis = "y" if wall.direction == "horizontal" else "x"
+        thickness = result.difference((wall.inner[0], axis), (wall.outer[0], axis))
+        walls[wall.id] = {"inner": list(wall.inner), "outer": list(wall.outer),
+                          "direction": wall.direction, "outer_side": wall.outer_side,
+                          "thickness_mm": None if thickness is None else _json_number(abs(thickness))}
+    rooms = {room.id: {"boundary": list(room.boundary)} for room in shape.rooms}
+    return points, walls, rooms, diagnostics
+
+
+def _rectangle_geometry(project: Project, result: Fit) -> tuple[dict, dict]:
+    rectangle = project.shape
     points = {
         point: [_public_coordinate(result.coordinate((point, axis))) for axis in AXES]
         for point in sorted(rectangle.inner + rectangle.outer)
@@ -210,6 +254,11 @@ def _geometry(project: Project, result: Fit) -> tuple[dict, dict]:
         outer = [rectangle.outer[index], rectangle.outer[following]]
         axis = ("y", "x", "y", "x")[index]
         difference = result.difference((inner[0], axis), (outer[0], axis))
+        if difference is not None:
+            size = abs(difference)
+            if ((project.thickness_min is not None and size < project.thickness_min)
+                    or (project.thickness_max is not None and size > project.thickness_max)):
+                raise InvalidProject(f"{wall} wall thickness is outside the configured range")
         walls[wall] = {"inner": inner, "outer": outer,
                        "thickness_mm": None if difference is None else _json_number(abs(difference))}
     return points, walls

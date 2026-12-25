@@ -37,3 +37,13 @@ python -m unittest discover -s tests -v
 平差最小化所有软观测的加权残差平方和。报告返回 weighted_sse_mm2、original source（source 字段）、带符号残差和 absolute_residual_mm。残差绝对值 0–30 mm 为 normal，超过 30 但小于 100 mm 为 medium，100 mm 及以上为 severe。此检查点仅允许 normal 项进入 review_ready 状态，且仍需人工确认。
 
 锁定冲突返回 infeasible、退出码 2 及涉及的观测编号。若十进制输入超过可往返的 JSON 数字精度，入口明确报错，避免把两个不同的锁定值悄悄解析成相同数。
+
+## T04–T06 审查、缺测和复杂户型
+
+config.thresholds_mm 可配置 normal_max 和 severe_min，默认分别为 30 和 100。对中等残差，comparison 记录保留实测值与允许调整时的加权误差平方和，并列出调整后新增的严重残差编号。只有两案有效、整体误差下降且没有新增严重项时，该项才可进入确认。严重或无法有效比较的记录交由人工处理。
+
+欠约束返回 underdetermined、退出码 2。无法定位的轴坐标为 null，已确定的坐标和相对距离保留。needed_measurements 提供补测参考点和投影方向。需要复核点先后顺序的建议标记 order_confirmation_required。
+
+用 layout 替代 rectangle 可提交复杂正交户型。layout.walls 中每面墙由 W 编号、inner 和 outer 两条有序 P 编号链、direction（horizontal 或 vertical）及 outer_side（negative 或 positive）组成。两道墙面各至少有两个点。T 形连接需在被接入的墙面上列出同一接点编号。layout.rooms 使用 R 编号和逆时针 boundary 点链表示预期闭合空间。所有边由连续确认面组成，尾点直接闭合到首点。可通过 config.wall_thickness_mm 的 min、max 设置待校准的厚度范围。
+
+核心核查墙面、墙带及房间的交叉、重叠、未闭合边、零长度及未声明的封闭空间。几何错误返回 invalid_geometry、退出码 2，诊断给出相关编号。可接受的测量类型包括净距 clear、厚度 thickness、跨段总长 span 和位置偏移 offset。

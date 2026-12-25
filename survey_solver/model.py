@@ -6,6 +6,7 @@ import math
 import re
 
 from .constraints import Coordinate, Difference, ORIGIN
+from .geometry import Room, Wall
 
 AXES = ("x", "y")
 DEFAULT_WEIGHTS = {"high": Fraction(4), "normal": Fraction(1), "low": Fraction(1, 4)}
@@ -65,6 +66,9 @@ class Rectangle:
     outer: tuple[str, ...]
     walls: tuple[str, ...]
 
+    def point_ids(self) -> set[str]:
+        return set(self.inner + self.outer)
+
     def equalities(self) -> list[Difference]:
         equalities = []
         for boundary in (self.inner, self.outer):
@@ -93,30 +97,115 @@ class Rectangle:
 
 
 @dataclass(frozen=True)
+class Layout:
+    walls: tuple[Wall, ...]
+    rooms: tuple[Room, ...]
+
+    @classmethod
+    def parse(cls, source: object) -> "Layout":
+        data = _object(source, "layout")
+        wall_rows = data.get("walls")
+        room_rows = data.get("rooms")
+        if not isinstance(wall_rows, list) or not wall_rows:
+            raise InvalidProject("layout.walls must be a nonempty array")
+        if not isinstance(room_rows, list) or not room_rows:
+            raise InvalidProject("layout.rooms must be a nonempty array")
+        walls = []
+        for row in wall_rows:
+            wall = _object(row, "wall")
+            identifier = _identifier(wall.get("id"), "W", "wall.id")
+            direction = wall.get("direction")
+            if direction not in ("horizontal", "vertical"):
+                raise InvalidProject(f"{identifier}: unsupported wall direction {direction!r}; "
+                                     "only confirmed horizontal/vertical faces can be solved")
+            outer_side = wall.get("outer_side")
+            if outer_side not in ("negative", "positive"):
+                raise InvalidProject(f"{identifier}.outer_side must be negative or positive")
+            inner = _point_chain(wall.get("inner"), 2, f"{identifier}.inner")
+            outer = _point_chain(wall.get("outer"), 2, f"{identifier}.outer")
+            walls.append(Wall(identifier, inner, outer, direction, outer_side))
+        points = {point for wall in walls for point in wall.inner + wall.outer}
+        rooms = []
+        for row in room_rows:
+            room = _object(row, "room")
+            identifier = _identifier(room.get("id"), "R", "room.id")
+            boundary = _point_chain(room.get("boundary"), 4, f"{identifier}.boundary")
+            if set(boundary) - points:
+                raise InvalidProject(f"{identifier}.boundary references an unknown wall point")
+            rooms.append(Room(identifier, boundary))
+        if len({wall.id for wall in walls}) != len(walls):
+            raise InvalidProject("layout.walls contains a duplicate identifier")
+        if len({room.id for room in rooms}) != len(rooms):
+            raise InvalidProject("layout.rooms contains a duplicate identifier")
+        return cls(tuple(sorted(walls, key=lambda item: item.id)),
+                   tuple(sorted(rooms, key=lambda item: item.id)))
+
+    def point_ids(self) -> set[str]:
+        return {point for wall in self.walls for point in wall.inner + wall.outer}
+
+    def equalities(self) -> list[Difference]:
+        equalities = []
+        for wall in self.walls:
+            axis = "y" if wall.direction == "horizontal" else "x"
+            for face in (wall.inner, wall.outer):
+                for point in face[1:]:
+                    equalities.append(
+                        Difference((face[0], axis), (point, axis), Fraction(), f"{wall.id}:{axis}")
+                    )
+        return equalities
+
+    def required_spans(self) -> list[tuple[Coordinate, Coordinate, str]]:
+        spans = []
+        for wall in self.walls:
+            axis = "y" if wall.direction == "horizontal" else "x"
+            inside, outside = (wall.inner[0], axis), (wall.outer[0], axis)
+            first, second = (outside, inside) if wall.outer_side == "negative" else (inside, outside)
+            spans.append((first, second, "thickness"))
+        return spans
+
+
+def _point_chain(value: object, minimum: int, field: str) -> tuple[str, ...]:
+    if not isinstance(value, list) or len(value) < minimum:
+        raise InvalidProject(f"{field} must contain at least {minimum} point identifiers")
+    points = tuple(_identifier(point, "P", field) for point in value)
+    if len(set(points)) != len(points):
+        raise InvalidProject(f"{field} contains a duplicate point")
+    return points
+
+
+@dataclass(frozen=True)
 class Project:
-    rectangle: Rectangle
+    shape: Rectangle | Layout
     datum: dict
     datum_values: dict[str, Fraction]
     measurements: tuple[Measurement, ...]
     weights: dict[str, Fraction]
     normal_max: Fraction
     severe_min: Fraction
+    thickness_min: Fraction | None
+    thickness_max: Fraction | None
 
     @classmethod
     def parse(cls, source: object) -> "Project":
         data = _object(source, "project")
         if data.get("units") != "mm":
             raise InvalidProject("units must explicitly be mm")
-        rectangle = _object(data.get("rectangle"), "rectangle")
-        inner = _four_ids(rectangle.get("inner"), "P", "rectangle.inner")
-        outer = _four_ids(rectangle.get("outer"), "P", "rectangle.outer")
-        walls = _four_ids(rectangle.get("walls"), "W", "rectangle.walls")
-        if set(inner).intersection(outer):
-            raise InvalidProject("inner and outer boundary points must be distinct")
-        point_ids = set(inner + outer)
+        if ("rectangle" in data) == ("layout" in data):
+            raise InvalidProject("Provide exactly one of rectangle or layout")
+        if "layout" in data:
+            shape = Layout.parse(data["layout"])
+        else:
+            rectangle = _object(data.get("rectangle"), "rectangle")
+            inner = _four_ids(rectangle.get("inner"), "P", "rectangle.inner")
+            outer = _four_ids(rectangle.get("outer"), "P", "rectangle.outer")
+            walls = _four_ids(rectangle.get("walls"), "W", "rectangle.walls")
+            if set(inner).intersection(outer):
+                raise InvalidProject("inner and outer boundary points must be distinct")
+            shape = Rectangle(inner, outer, walls)
+        point_ids = shape.point_ids()
         datum = _object(data.get("datum"), "datum")
         if not isinstance(datum.get("point"), str) or datum["point"] not in point_ids:
-            raise InvalidProject("datum.point must reference a rectangle point")
+            raise InvalidProject("datum.point must reference a confirmed point")
         datum_values = {axis: _number(datum.get(axis), f"datum.{axis}") for axis in AXES}
         records = data.get("measurements")
         if not isinstance(records, list):
@@ -145,17 +234,22 @@ class Project:
         severe_min = _number(thresholds.get("severe_min", 100), "thresholds_mm.severe_min")
         if not 0 <= normal_max < severe_min:
             raise InvalidProject("Thresholds require 0 <= normal_max < severe_min")
-        return cls(Rectangle(inner, outer, walls), dict(datum), datum_values, measurements,
-                   effective_weights, normal_max, severe_min)
+        thickness = _object(config.get("wall_thickness_mm", {}), "config.wall_thickness_mm")
+        low = _number(thickness["min"], "wall_thickness_mm.min") if "min" in thickness else None
+        high = _number(thickness["max"], "wall_thickness_mm.max") if "max" in thickness else None
+        if ((low is not None and low <= 0) or (high is not None and high <= 0)
+                or (low is not None and high is not None and low > high)):
+            raise InvalidProject("Wall thickness limits must be positive and ordered")
+        return cls(shape, dict(datum), datum_values, measurements, effective_weights,
+                   normal_max, severe_min, low, high)
 
     def coordinates(self) -> set[Coordinate]:
-        points = self.rectangle.inner + self.rectangle.outer
-        return {ORIGIN, *((point, axis) for point in points for axis in AXES)}
+        return {ORIGIN, *((point, axis) for point in self.shape.point_ids() for axis in AXES)}
 
     def geometry_equalities(self) -> list[Difference]:
         anchor = self.datum["point"]
         return [
-            *self.rectangle.equalities(),
+            *self.shape.equalities(),
             *(
                 Difference(ORIGIN, (anchor, axis), value, f"datum:{axis}")
                 for axis, value in self.datum_values.items()
@@ -169,8 +263,8 @@ def _measurement(value: object, point_ids: set[str]) -> Measurement:
     axis = raw.get("axis")
     if axis not in AXES:
         raise InvalidProject(f"{identifier}.axis must be x or y")
-    if raw.get("kind") not in ("clear", "thickness"):
-        raise InvalidProject(f"{identifier}.kind must be clear or thickness")
+    if raw.get("kind") not in ("clear", "thickness", "span", "offset"):
+        raise InvalidProject(f"{identifier}.kind must be clear, thickness, span or offset")
     start = raw.get("from")
     end = raw.get("to")
     for reference in (start, end):
