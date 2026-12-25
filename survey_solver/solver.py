@@ -229,7 +229,8 @@ def _geometry(project: Project, result: Fit) -> tuple[dict, list[dict]]:
                                   max_wall_thickness=project.thickness_max,
                                   confirmed_contacts={frozenset(item.outer_ends)
                                                       for item in shape.continuations
-                                                      if item.outer_ends[0] != item.outer_ends[1]})
+                                                      if item.outer_ends[0] != item.outer_ends[1]},
+                                  step_edges=tuple(item.outer_ends for item in shape.continuations))
     points = {point: [_public_coordinate(value) for value in xy] for point, xy in exact.items()}
     walls = {}
     for wall in shape.walls:
