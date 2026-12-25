@@ -57,23 +57,30 @@ def validate_layout(
     *,
     min_wall_thickness: Fraction | None = None,
     max_wall_thickness: Fraction | None = None,
+    confirmed_contacts: set[frozenset[str]] | None = None,
 ) -> list[dict]:
     """Find exact geometric violations without inventing anchors or connections.
 
-    A contact requires shared vertex IDs. A T-junction is split at the contact
-    on the host face, and a room boundary references the same split segments.
-    Unknown coordinates defer the corresponding geometric predicates.
+    A contact requires a shared vertex ID or a confirmed pair of coincident
+    endpoint IDs. A T-junction is split on the host face, and a room boundary
+    references the same split segments. Unknown coordinates defer predicates.
     """
     diagnostics: list[dict] = []
     faces: dict[frozenset[str], list[_FaceEdge]] = defaultdict(list)
     strips: dict[str, tuple[Point, ...]] = {}
     known = {key: (x, y) for key, (x, y) in points.items() if x is not None and y is not None}
+    contacts = set()
+    for pair in confirmed_contacts or ():
+        if len(pair) == 2 and pair <= known.keys():
+            first, second = pair
+            if known[first] == known[second]:
+                contacts.add(pair)
     for wall in sorted(walls, key=lambda wall: wall.id):
         strip = _wall(wall, points, known, faces, diagnostics,
                       min_wall_thickness, max_wall_thickness)
         if strip:
             strips[wall.id] = strip
-    _wall_intersections(faces, strips, diagnostics)
+    _wall_intersections(faces, strips, contacts, diagnostics)
     can_trace_faces = not diagnostics and all(edge_id in known for edge in faces for edge_id in edge)
 
     polygons = {}
@@ -85,7 +92,7 @@ def validate_layout(
         if _rooms_overlap(polygon, other):
             diagnostics.append(_issue("room_overlap", "Room interiors overlap.", rooms=[first, second]))
     if can_trace_faces and len(polygons) == len(rooms):
-        diagnostics.extend(_unexpected_spaces(known, faces, rooms))
+        diagnostics.extend(_unexpected_spaces(known, faces, rooms, contacts))
     return diagnostics
 
 
@@ -171,15 +178,17 @@ def _intersection(first: _Segment, second: _Segment) -> str | None:
     return None
 
 
-def _wall_intersections(faces, strips, diagnostics):
+def _wall_intersections(faces, strips, contacts, diagnostics):
     complete = [face for edges in faces.values() for face in edges if face.segment is not None]
     for first, second in combinations(complete, 2):
         intersection = _intersection(first.segment, second.segment)
         if intersection is None:
             continue
         shared = set(first.references).intersection(second.references)
-        if intersection == "point" and shared:
-            continue
+        if intersection == "point":
+            if shared or any(frozenset((left, right)) in contacts
+                             for left in first.references for right in second.references):
+                continue
         if (intersection == "overlap" and len(shared) == 2 and first.wall != second.wall
                 and first.material_positive != second.material_positive):
             continue
@@ -298,15 +307,37 @@ def _direction(start, end):
     return 1 if end[1] > start[1] else 3
 
 
-def _unexpected_spaces(known, faces, rooms):
+def _contact_aliases(contacts):
+    # Collapse verified coincidence solely while traversing the planar graph.
+    # Each pair still retains its separate P IDs in the geometry and report.
+    parents = {}
+
+    def representative(vertex):
+        while vertex in parents:
+            vertex = parents[vertex]
+        return vertex
+
+    for first, second in sorted(tuple(sorted(pair)) for pair in contacts):
+        low, high = sorted((representative(first), representative(second)))
+        if low != high:
+            parents[high] = low
+    return {point: representative(point) for point in parents}
+
+
+def _unexpected_spaces(known, faces, rooms, contacts):
+    aliases = _contact_aliases(contacts)
+    topology = defaultdict(list)
+    for key, edges in faces.items():
+        topology[frozenset(aliases.get(point, point) for point in key)].extend(edges)
     neighbors = defaultdict(list)
-    for key in faces:
+    for key in topology:
         start, end = sorted(key)
         neighbors[start].append(end)
         neighbors[end].append(start)
     for start, ends in neighbors.items():
         ends.sort(key=lambda end: _direction(known[start], known[end]))
-    declared = {frozenset(_pairs(room.boundary)) for room in rooms}
+    declared = {frozenset(_pairs(tuple(aliases.get(point, point) for point in room.boundary)))
+                for room in rooms}
     visited = set()
     diagnostics = []
     for start in sorted(neighbors):
@@ -325,9 +356,9 @@ def _unexpected_spaces(known, faces, rooms):
             if frozenset(cycle) in declared or _twice_area(tuple(known[vertex] for vertex, _ in cycle)) <= 0:
                 continue
             if all(not any(edge.material_positive == _left_is_positive(known[a], known[b])
-                           for edge in faces[frozenset((a, b))]) for a, b in cycle):
+                           for edge in topology[frozenset((a, b))]) for a, b in cycle):
+                boundary_faces = [edge for a, b in cycle for edge in topology[frozenset((a, b))]]
                 diagnostics.append(_issue("unexpected_space", "Wall faces enclose a space without a declared room.",
-                                          points=sorted({vertex for vertex, _ in cycle}),
-                                          walls=sorted({edge.wall for a, b in cycle
-                                                        for edge in faces[frozenset((a, b))]})))
+                                          points=sorted({point for edge in boundary_faces for point in edge.references}),
+                                          walls=sorted({edge.wall for edge in boundary_faces})))
     return diagnostics
