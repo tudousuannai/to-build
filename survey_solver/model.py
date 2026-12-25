@@ -76,6 +76,21 @@ class Rectangle:
                 )
         return equalities
 
+    def required_spans(self) -> list[tuple[Coordinate, Coordinate, str]]:
+        inner_sw, inner_se, _, inner_nw = self.inner
+        outer_sw, outer_se, _, outer_nw = self.outer
+        spans = ((outer_sw, inner_sw, inner_se, outer_se, "x"),
+                 (outer_sw, inner_sw, inner_nw, outer_nw, "y"))
+        return [
+            ((start, axis), (end, axis), kind)
+            for outside_start, inside_start, inside_end, outside_end, axis in spans
+            for start, end, kind in (
+                (outside_start, inside_start, "thickness"),
+                (inside_start, inside_end, "clear"),
+                (inside_end, outside_end, "thickness"),
+            )
+        ]
+
 
 @dataclass(frozen=True)
 class Project:
@@ -84,6 +99,8 @@ class Project:
     datum_values: dict[str, Fraction]
     measurements: tuple[Measurement, ...]
     weights: dict[str, Fraction]
+    normal_max: Fraction
+    severe_min: Fraction
 
     @classmethod
     def parse(cls, source: object) -> "Project":
@@ -121,8 +138,15 @@ class Project:
             if weight <= 0:
                 raise InvalidProject(f"config.weights.{confidence} must be positive")
             effective_weights[confidence] = weight
+        thresholds = _object(config.get("thresholds_mm", {}), "config.thresholds_mm")
+        if set(thresholds) - {"normal_max", "severe_min"}:
+            raise InvalidProject("Unknown threshold in config.thresholds_mm")
+        normal_max = _number(thresholds.get("normal_max", 30), "thresholds_mm.normal_max")
+        severe_min = _number(thresholds.get("severe_min", 100), "thresholds_mm.severe_min")
+        if not 0 <= normal_max < severe_min:
+            raise InvalidProject("Thresholds require 0 <= normal_max < severe_min")
         return cls(Rectangle(inner, outer, walls), dict(datum), datum_values, measurements,
-                   effective_weights)
+                   effective_weights, normal_max, severe_min)
 
     def coordinates(self) -> set[Coordinate]:
         points = self.rectangle.inner + self.rectangle.outer
