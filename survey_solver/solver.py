@@ -2,13 +2,15 @@
 
 from fractions import Fraction
 
-from .constraints import Conflict, ORIGIN, components
+from .constraints import Conflict, ORIGIN
 from .model import AXES, InvalidProject, Project
+from .weighted import Fit, fit
 
 
-def invalid(message: str, *, code: str = "invalid_input", **details) -> dict:
+def invalid(message: str, *, code: str = "invalid_input", status: str = "invalid", **details) -> dict:
     return {
-        "status": "invalid",
+        "status": status,
+        "review_ready": False,
         "formal_output_allowed": False,
         "diagnostics": [{"code": code, "message": message, **details}],
     }
@@ -18,39 +20,37 @@ def solve(source: object) -> dict:
     """Return an unconfirmed candidate or structured input diagnostics."""
     try:
         project = Project.parse(source)
-        coordinates = project.coordinates()
-        constraints = [
+        hard = [
             *project.geometry_equalities(),
-            *(item.equation for item in project.measurements),
+            *(item.equation for item in project.measurements if item.locked),
         ]
-        result = components(coordinates, constraints)
+        soft = [(item.equation, project.weights[item.confidence])
+                for item in project.measurements if not item.locked]
+        result = fit(project.coordinates(), hard, soft)
         if isinstance(result, Conflict):
-            return invalid(
-                "The measurements and confirmed geometry are inconsistent.",
-                code="inconsistent_measurements",
+            failure = invalid(
+                "Locked measurements conflict with other locks or confirmed geometry.",
+                code="hard_constraint_conflict",
+                status="infeasible",
                 records=list(result.records),
             )
-        missing = [f"{point}.{axis}" for point, axis in sorted(coordinates)
-                   if result.roots[(point, axis)] != ORIGIN]
+            return {**failure, "units": "mm", "datum": project.datum,
+                    "measurements": _measurement_report(project, None)}
+        offsets = {coord: result.coordinate(coord) for coord in project.coordinates()}
+        missing = [f"{point}.{axis}" for (point, axis), value in sorted(offsets.items())
+                   if (point, axis) != ORIGIN and value is None]
         if missing:
             return invalid(
                 "Measurements do not determine the entire rectangle.",
                 code="missing_measurements",
                 coordinates=missing,
             )
-        points, walls = _geometry(project, result.offsets)
+        points, walls = _geometry(project, offsets)
+        report = _measurement_report(project, result)
+        sse = float(result.weighted_sse)
     except (InvalidProject, OverflowError) as error:
         return invalid(str(error))
 
-    report = []
-    for item in project.measurements:
-        equation = item.equation
-        candidate = result.offsets[equation.end] - result.offsets[equation.start]
-        report.append({
-            **item.source,
-            "candidate_mm": float(candidate),
-            "residual_mm": float(candidate - equation.value),
-        })
     return {
         "status": "candidate",
         "units": "mm",
@@ -58,9 +58,43 @@ def solve(source: object) -> dict:
         "points": points,
         "walls": walls,
         "measurements": report,
+        "weighted_sse_mm2": sse,
+        "effective_weights": {level: float(weight) for level, weight in project.weights.items()},
+        "review_ready": all(row["severity"] == "normal" for row in report),
         "formal_output_allowed": False,
         "diagnostics": [],
     }
+
+
+def _measurement_report(project: Project, result: Fit | None) -> list[dict]:
+    report = []
+    for item in project.measurements:
+        equation = item.equation
+        candidate = result.difference(equation.start, equation.end) if result else None
+        row = {
+            **item.source,
+            "source": item.source,
+            "confidence": item.confidence,
+            "weight": None if item.locked else float(project.weights[item.confidence]),
+        }
+        if candidate is None:
+            row.update(candidate_mm=None, residual_mm=None, absolute_residual_mm=None,
+                       severity="unresolved")
+        else:
+            residual = candidate - equation.value
+            magnitude = abs(residual)
+            row.update(candidate_mm=float(candidate), residual_mm=float(residual),
+                       absolute_residual_mm=float(magnitude), severity=_severity(magnitude))
+        report.append(row)
+    return report
+
+
+def _severity(magnitude: Fraction) -> str:
+    if magnitude <= 30:
+        return "normal"
+    if magnitude < 100:
+        return "medium"
+    return "severe"
 
 
 def _geometry(project: Project, offsets: dict) -> tuple[dict, dict]:

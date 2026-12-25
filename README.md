@@ -29,3 +29,11 @@ python -m unittest discover -s tests -v
 - T01 的 formal_output_allowed 恒为 false。此阶段验收范围为闭合几何和测量报告。
 
 测试通过公开命令行入口读取合成 JSON、核对几何和诊断。样本中的草图与实测比例故意不一致。
+
+## T02/T03 平差与锁定
+
+每条测量可指定 confidence 为 high、normal、low 或 locked，省略时使用 normal。前三种的初始权重分别为 4、1、0.25。可用 config.weights 单独覆盖大于零的权重，这些参数等待样本校准。锁定测量和确认的拓扑、基准采用精确等式。一致的软约束及矛盾的重复观测均保留，报告同时附带原始记录与实际权重。
+
+平差最小化所有软观测的加权残差平方和。报告返回 weighted_sse_mm2、original source（source 字段）、带符号残差和 absolute_residual_mm。残差绝对值 0–30 mm 为 normal，超过 30 但小于 100 mm 为 medium，100 mm 及以上为 severe。此检查点仅允许 normal 项进入 review_ready 状态，且仍需人工确认。
+
+锁定冲突返回 infeasible、退出码 2 及涉及的观测编号。若十进制输入超过可往返的 JSON 数字精度，入口明确报错，避免把两个不同的锁定值悄悄解析成相同数。

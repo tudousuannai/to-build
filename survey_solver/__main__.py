@@ -1,6 +1,7 @@
 """Command-line entry point for the offline JSON solver."""
 
 import argparse
+from fractions import Fraction
 import json
 import math
 from pathlib import Path
@@ -12,6 +13,8 @@ def _finite_float(value: str) -> float:
     number = float(value)
     if not math.isfinite(number):
         raise ValueError(f"Non-finite JSON number: {value}")
+    if Fraction(value) != Fraction(str(number)):
+        raise ValueError(f"JSON number exceeds supported decimal precision: {value}")
     return number
 
 

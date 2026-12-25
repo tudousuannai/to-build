@@ -8,6 +8,7 @@ import re
 from .constraints import Coordinate, Difference, ORIGIN
 
 AXES = ("x", "y")
+DEFAULT_WEIGHTS = {"high": Fraction(4), "normal": Fraction(1), "low": Fraction(1, 4)}
 
 
 class InvalidProject(ValueError):
@@ -51,6 +52,11 @@ def _number(value: object, field: str) -> Fraction:
 class Measurement:
     source: dict
     equation: Difference
+    confidence: str
+
+    @property
+    def locked(self) -> bool:
+        return self.confidence == "locked"
 
 
 @dataclass(frozen=True)
@@ -77,6 +83,7 @@ class Project:
     datum: dict
     datum_values: dict[str, Fraction]
     measurements: tuple[Measurement, ...]
+    weights: dict[str, Fraction]
 
     @classmethod
     def parse(cls, source: object) -> "Project":
@@ -104,7 +111,18 @@ class Project:
         ids = {measurement.equation.label for measurement in measurements}
         if len(ids) != len(measurements):
             raise InvalidProject("measurements contain a duplicate identifier")
-        return cls(Rectangle(inner, outer, walls), dict(datum), datum_values, measurements)
+        config = _object(data.get("config", {}), "config")
+        weights = _object(config.get("weights", {}), "config.weights")
+        effective_weights = dict(DEFAULT_WEIGHTS)
+        for confidence, value in weights.items():
+            if confidence not in DEFAULT_WEIGHTS:
+                raise InvalidProject(f"Unknown weighted confidence: {confidence}")
+            weight = _number(value, f"config.weights.{confidence}")
+            if weight <= 0:
+                raise InvalidProject(f"config.weights.{confidence} must be positive")
+            effective_weights[confidence] = weight
+        return cls(Rectangle(inner, outer, walls), dict(datum), datum_values, measurements,
+                   effective_weights)
 
     def coordinates(self) -> set[Coordinate]:
         points = self.rectangle.inner + self.rectangle.outer
@@ -139,4 +157,8 @@ def _measurement(value: object, point_ids: set[str]) -> Measurement:
     length = _number(raw.get("value_mm"), f"{identifier}.value_mm")
     if length <= 0:
         raise InvalidProject(f"{identifier}.value_mm must be positive")
-    return Measurement(dict(raw), Difference((start, axis), (end, axis), length, identifier))
+    confidence = raw.get("confidence", "normal")
+    if confidence not in ("high", "normal", "low", "locked"):
+        raise InvalidProject(f"{identifier}.confidence must be high, normal, low or locked")
+    equation = Difference((start, axis), (end, axis), length, identifier)
+    return Measurement(dict(raw), equation, confidence)
