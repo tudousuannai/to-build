@@ -44,7 +44,7 @@ def _solve(project: Project) -> dict:
         return {**failure, "units": "mm", "datum": project.datum,
                 "measurements": _measurement_report(project, None)}
 
-    points, walls, rooms, diagnostics = _geometry(project, result)
+    geometry, diagnostics = _geometry(project, result)
     missing = [f"{point}.{axis}" for point, axis in sorted(coordinates)
                if (point, axis) != ORIGIN and result.coordinate((point, axis)) is None]
     report = _measurement_report(project, result)
@@ -66,9 +66,7 @@ def _solve(project: Project) -> dict:
         "status": status,
         "units": "mm",
         "datum": project.datum,
-        "points": points,
-        "walls": walls,
-        "rooms": rooms,
+        **geometry,
         "measurements": report,
         "weighted_sse_mm2": _json_number(result.weighted_sse),
         "effective_weights": {level: float(weight) for level, weight in project.weights.items()},
@@ -110,6 +108,11 @@ def _measurement_report(project: Project, result: Fit | None) -> list[dict]:
             "confidence": item.confidence,
             "weight": None if item.locked else _json_number(project.weights[item.confidence]),
         }
+        if isinstance(project.shape, Layout):
+            row["reference_faces"] = {
+                "from": project.shape.face_refs(item.equation.start[0]),
+                "to": project.shape.face_refs(item.equation.end[0]),
+            }
         if candidate is None:
             row.update(candidate_mm=None, residual_mm=None, absolute_residual_mm=None,
                        severity="unresolved", decision="unresolved")
@@ -190,7 +193,7 @@ def _compare(
         related.update(retained.records)
         return comparison, False, "Retaining this reading conflicts with a hard constraint.", sorted(related)
     try:
-        _, _, _, problems = _geometry(project, retained)
+        _, problems = _geometry(project, retained)
     except (InvalidProject, OverflowError):
         return comparison, False, "Retaining this reading produces invalid geometry.", sorted(related)
     if problems:
@@ -210,16 +213,19 @@ def _compare(
     return comparison, True, "Adjusting reduces the weighted objective without creating a severe residual.", sorted(related)
 
 
-def _geometry(project: Project, result: Fit) -> tuple[dict, dict, dict, list[dict]]:
+def _geometry(project: Project, result: Fit) -> tuple[dict, list[dict]]:
     shape = project.shape
     if not isinstance(shape, Layout):
         points, walls = _rectangle_geometry(project, result)
-        return points, walls, {}, []
+        return {"points": points, "walls": walls, "rooms": {}, "connections": []}, []
     exact = {point: tuple(result.coordinate((point, axis)) for axis in AXES)
              for point in sorted(shape.point_ids())}
     diagnostics = validate_layout(exact, shape.walls, shape.rooms,
                                   min_wall_thickness=project.thickness_min,
-                                  max_wall_thickness=project.thickness_max)
+                                  max_wall_thickness=project.thickness_max,
+                                  confirmed_contacts={frozenset(item.outer_ends)
+                                                      for item in shape.continuations
+                                                      if item.outer_ends[0] != item.outer_ends[1]})
     points = {point: [_public_coordinate(value) for value in xy] for point, xy in exact.items()}
     walls = {}
     for wall in shape.walls:
@@ -229,7 +235,43 @@ def _geometry(project: Project, result: Fit) -> tuple[dict, dict, dict, list[dic
                           "direction": wall.direction, "outer_side": wall.outer_side,
                           "thickness_mm": None if thickness is None else _json_number(abs(thickness))}
     rooms = {room.id: {"boundary": list(room.boundary)} for room in shape.rooms}
-    return points, walls, rooms, diagnostics
+    connections, connection_problems = _connections(shape, result)
+    diagnostics.extend(connection_problems)
+    return {"points": points, "walls": walls, "rooms": rooms, "connections": connections}, diagnostics
+
+
+def _connections(shape: Layout, result: Fit) -> tuple[list[dict], list[dict]]:
+    by_id = {wall.id: wall for wall in shape.walls}
+    connections = []
+    diagnostics = []
+    for item in shape.continuations:
+        walls = [by_id[identifier] for identifier in item.walls]
+        tangent, normal = ("x", "y") if walls[0].direction == "horizontal" else ("y", "x")
+        inner_vectors = [
+            result.difference((item.inner_join, tangent), (_other_end(wall.inner, item.inner_join), tangent))
+            for wall in walls
+        ]
+        outer_vectors = [
+            result.difference((outer, tangent), (_other_end(wall.outer, outer), tangent))
+            for wall, outer in zip(walls, item.outer_ends)
+        ]
+        invalid_pair = (all(value is not None for value in inner_vectors)
+                        and inner_vectors[0] * inner_vectors[1] >= 0)
+        invalid_endpoint = any(inner is not None and outer is not None and inner * outer <= 0
+                               for inner, outer in zip(inner_vectors, outer_vectors))
+        if invalid_pair or invalid_endpoint:
+            diagnostics.append({"code": "invalid_wall_continuation", "walls": list(item.walls),
+                                "message": "The confirmed continuation must extend on both sides of its joint."})
+        first, second = item.outer_ends
+        step = result.difference((first, normal), (second, normal))
+        connections.append({"walls": list(item.walls), "inner_join": item.inner_join,
+                            "outer_ends": list(item.outer_ends),
+                            "step": None if step is None else step != 0})
+    return connections, diagnostics
+
+
+def _other_end(face: tuple[str, ...], endpoint: str) -> str:
+    return face[-1] if face[0] == endpoint else face[0]
 
 
 def _rectangle_geometry(project: Project, result: Fit) -> tuple[dict, dict]:

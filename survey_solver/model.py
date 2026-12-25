@@ -97,9 +97,17 @@ class Rectangle:
 
 
 @dataclass(frozen=True)
+class Continuation:
+    walls: tuple[str, str]
+    inner_join: str
+    outer_ends: tuple[str, str]
+
+
+@dataclass(frozen=True)
 class Layout:
     walls: tuple[Wall, ...]
     rooms: tuple[Room, ...]
+    continuations: tuple[Continuation, ...]
 
     @classmethod
     def parse(cls, source: object) -> "Layout":
@@ -137,8 +145,19 @@ class Layout:
             raise InvalidProject("layout.walls contains a duplicate identifier")
         if len({room.id for room in rooms}) != len(rooms):
             raise InvalidProject("layout.rooms contains a duplicate identifier")
+        continuation_rows = data.get("continuations", [])
+        if not isinstance(continuation_rows, list):
+            raise InvalidProject("layout.continuations must be an array")
+        by_id = {wall.id: wall for wall in walls}
+        continuations = tuple(
+            sorted((_continuation(row, by_id) for row in continuation_rows),
+                   key=lambda item: (item.walls, item.inner_join))
+        )
+        pairs = {frozenset(item.walls) for item in continuations}
+        if len(pairs) != len(continuations):
+            raise InvalidProject("layout.continuations repeats a wall pair")
         return cls(tuple(sorted(walls, key=lambda item: item.id)),
-                   tuple(sorted(rooms, key=lambda item: item.id)))
+                   tuple(sorted(rooms, key=lambda item: item.id)), continuations)
 
     def point_ids(self) -> set[str]:
         return {point for wall in self.walls for point in wall.inner + wall.outer}
@@ -152,6 +171,12 @@ class Layout:
                     equalities.append(
                         Difference((face[0], axis), (point, axis), Fraction(), f"{wall.id}:{axis}")
                     )
+        directions = {wall.id: wall.direction for wall in self.walls}
+        for item in self.continuations:
+            axis = "x" if directions[item.walls[0]] == "horizontal" else "y"
+            for outer in item.outer_ends:
+                equalities.append(Difference((item.inner_join, axis), (outer, axis), Fraction(),
+                                             "/".join(item.walls) + ":continuation"))
         return equalities
 
     def required_spans(self) -> list[tuple[Coordinate, Coordinate, str]]:
@@ -162,6 +187,50 @@ class Layout:
             first, second = (outside, inside) if wall.outer_side == "negative" else (inside, outside)
             spans.append((first, second, "thickness"))
         return spans
+
+    def face_refs(self, point: str) -> list[dict[str, str]]:
+        return [{"wall": wall.id, "face": side}
+                for wall in self.walls
+                for side, face in (("inner", wall.inner), ("outer", wall.outer))
+                if point in face]
+
+    def check_measurement(self, item: Measurement) -> None:
+        if item.source["kind"] != "thickness":
+            return
+        equation = item.equation
+        start, axis = equation.start
+        end, _ = equation.end
+        for wall in self.walls:
+            normal_axis = "y" if wall.direction == "horizontal" else "x"
+            smaller, larger = ((wall.outer, wall.inner) if wall.outer_side == "negative"
+                               else (wall.inner, wall.outer))
+            if axis == normal_axis and start in smaller and end in larger:
+                return
+        raise InvalidProject(f"{equation.label} thickness must reference opposite faces of the "
+                             "same confirmed wall in its normal direction")
+
+
+def _continuation(source: object, walls: dict[str, Wall]) -> Continuation:
+    row = _object(source, "continuation")
+    pair = row.get("walls")
+    ends = row.get("outer_ends")
+    joint = _identifier(row.get("inner_join"), "P", "continuation.inner_join")
+    if not isinstance(pair, list) or len(pair) != 2:
+        raise InvalidProject("continuation.walls must contain two wall identifiers")
+    if not isinstance(ends, list) or len(ends) != 2:
+        raise InvalidProject("continuation.outer_ends must contain two endpoint identifiers")
+    first_id, second_id = (_identifier(item, "W", "continuation.walls") for item in pair)
+    first_end, second_end = (_identifier(item, "P", "continuation.outer_ends") for item in ends)
+    if first_id == second_id or first_id not in walls or second_id not in walls:
+        raise InvalidProject("continuation requires two distinct confirmed walls")
+    first, second = walls[first_id], walls[second_id]
+    if first.direction != second.direction or first.outer_side != second.outer_side:
+        raise InvalidProject("continuation requires walls with matching directions and outer sides")
+    if any(joint not in (wall.inner[0], wall.inner[-1])
+           or endpoint not in (wall.outer[0], wall.outer[-1])
+           for wall, endpoint in ((first, first_end), (second, second_end))):
+        raise InvalidProject("continuation must use the common inner endpoint and each outer endpoint")
+    return Continuation((first_id, second_id), joint, (first_end, second_end))
 
 
 def _point_chain(value: object, minimum: int, field: str) -> tuple[str, ...]:
@@ -217,6 +286,9 @@ class Project:
         ids = {measurement.equation.label for measurement in measurements}
         if len(ids) != len(measurements):
             raise InvalidProject("measurements contain a duplicate identifier")
+        if isinstance(shape, Layout):
+            for item in measurements:
+                shape.check_measurement(item)
         config = _object(data.get("config", {}), "config")
         weights = _object(config.get("weights", {}), "config.weights")
         effective_weights = dict(DEFAULT_WEIGHTS)

@@ -47,3 +47,9 @@ config.thresholds_mm 可配置 normal_max 和 severe_min，默认分别为 30 �
 用 layout 替代 rectangle 可提交复杂正交户型。layout.walls 中每面墙由 W 编号、inner 和 outer 两条有序 P 编号链、direction（horizontal 或 vertical）及 outer_side（negative 或 positive）组成。两道墙面各至少有两个点。T 形连接需在被接入的墙面上列出同一接点编号。layout.rooms 使用 R 编号和逆时针 boundary 点链表示预期闭合空间。所有边由连续确认面组成，尾点直接闭合到首点。可通过 config.wall_thickness_mm 的 min、max 设置待校准的厚度范围。
 
 核心核查墙面、墙带及房间的交叉、重叠、未闭合边、零长度及未声明的封闭空间。几何错误返回 invalid_geometry、退出码 2，诊断给出相关编号。可接受的测量类型包括净距 clear、厚度 thickness、跨段总长 span 和位置偏移 offset。
+
+## T07 墙面基准和可变厚度
+
+一面墙的一对确认墙面对应一个厚度。连续墙可由多个 W 对象组成，分别保留实测厚度。layout.continuations 可确认两段之间的横截面。每条声明包含两个 walls 编号、共同的 inner_join 和按墙编号顺序提供的 outer_ends。三点的沿墙坐标由已确认横截面严格对齐。报告的 connections 保留原始连接编号并以 step 标记外侧台阶。
+
+在 layout 输入中，thickness 测量必须沿同一面墙的法线，引用该墙的两道墙面。报告的 reference_faces 逐端记录引用的 W 编号和 inner 或 outer 墙面。净距和跨段总长继续使用各自明确的参考点。
