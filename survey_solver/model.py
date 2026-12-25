@@ -62,6 +62,30 @@ class Measurement:
 
 
 @dataclass(frozen=True)
+class Preferences:
+    enabled: bool
+    budget: Fraction
+    common_thicknesses: tuple[Fraction, ...]
+
+    @classmethod
+    def parse(cls, source: object) -> "Preferences":
+        data = _object(source, "config.preferences")
+        enabled = data.get("enabled", True)
+        if not isinstance(enabled, bool):
+            raise InvalidProject("preferences.enabled must be a boolean")
+        budget = _number(data.get("budget_mm", 5), "preferences.budget_mm")
+        if not 0 <= budget <= 5:
+            raise InvalidProject("preferences.budget_mm must be between 0 and 5")
+        common = data.get("wall_thicknesses_mm", [80, 120, 240, 280, 300])
+        if not isinstance(common, list):
+            raise InvalidProject("preferences.wall_thicknesses_mm must be an array")
+        thicknesses = {_number(value, "preferences.wall_thicknesses_mm") for value in common}
+        if any(value <= 0 for value in thicknesses):
+            raise InvalidProject("Preferred wall thicknesses must be positive")
+        return cls(enabled, budget, tuple(sorted(thicknesses)))
+
+
+@dataclass(frozen=True)
 class Rectangle:
     inner: tuple[str, ...]
     outer: tuple[str, ...]
@@ -312,6 +336,7 @@ class Project:
     severe_min: Fraction
     thickness_min: Fraction | None
     thickness_max: Fraction | None
+    preferences: Preferences
 
     @classmethod
     def parse(cls, source: object) -> "Project":
@@ -373,8 +398,9 @@ class Project:
         if ((low is not None and low <= 0) or (high is not None and high <= 0)
                 or (low is not None and high is not None and low > high)):
             raise InvalidProject("Wall thickness limits must be positive and ordered")
+        preferences = Preferences.parse(config.get("preferences", {}))
         return cls(shape, dict(datum), datum_values, measurements, effective_weights,
-                   normal_max, severe_min, low, high)
+                   normal_max, severe_min, low, high, preferences)
 
     def coordinates(self) -> set[Coordinate]:
         return {ORIGIN, *((point, axis) for point in self.shape.point_ids() for axis in AXES)}

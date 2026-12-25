@@ -59,3 +59,9 @@ config.thresholds_mm 可配置 normal_max 和 severe_min，默认分别为 30 �
 layout.openings 由 O 编号、所属 wall 和按西南、东南、东北、西北排列的四个独立 corners 构成。depth_mode 默认 wall，洞口进深跟随两道墙面。设为 independent 时，用 anchor_face 固定 inner 或 outer 参考面，并用实测约束进深。使用 opening_width 录入沿墙宽度，opening_depth 录入法向进深，offset 录入墙角到洞口边的定位尺寸。
 
 输出 openings 保留稳定编号、所属墙、角点、实际宽度和进深。校核矩形的可用墙段范围及相互重叠。正式图层、填充和墙线表达仍等待授权样图。
+
+## T09 尺寸偏好
+
+对可进入确认的基础候选，默认尝试 80、120、240、280、300 mm 常用墙厚，再尝试尺寸尾数 0 或 5。同一目标采用满足全部条件的较小加权误差方案。把每个偏好作为临时等式重新全局求解，持续核对锁定、几何、分级和中等残差。相对最初基础解，单条绝对残差与整体加权残差均方根最多各增加 5 mm，任何测量的告警等级不得升高。
+
+config.preferences 支持 enabled、wall_thicknesses_mm 和 budget_mm。初始预算 5 mm 可收紧。参数等待授权样本校准。结果的 baseline 保留美化前的几何、测量与目标。beautification 记录采用的变化，最终测量记录保留各条原始读数。

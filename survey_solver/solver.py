@@ -1,11 +1,13 @@
 """Solve confirmed orthogonal topology and report the basis of a candidate."""
 
 from fractions import Fraction
+from math import sqrt
 
 from .constraints import Conflict, Difference, ORIGIN
 from .geometry import validate_layout
 from .model import AXES, InvalidProject, Layout, Measurement, Project
 from .openings import describe_openings
+from .preferences import Preference, select_preferences, tail_targets
 from .weighted import Fit, fit
 
 
@@ -63,22 +65,97 @@ def _solve(project: Project) -> dict:
         status = "invalid_geometry"
     elif missing:
         status = "underdetermined"
+    review_ready = status == "candidate" and _report_ready(report)
+    baseline = {**geometry, "measurements": report, **_objective(result, soft)}
+    changes = []
+    if project.preferences.enabled and review_ready:
+        result, geometry, report, changes = _beautify(
+            project, result, geometry, report, hard, soft
+        )
     return {
         "status": status,
         "units": "mm",
         "datum": project.datum,
         **geometry,
         "measurements": report,
-        "weighted_sse_mm2": _json_number(result.weighted_sse),
+        **_objective(result, soft),
+        "baseline": baseline,
+        "beautification": {"applied": bool(changes), "budget_mm": _json_number(project.preferences.budget),
+                           "changes": changes},
         "effective_weights": {level: float(weight) for level, weight in project.weights.items()},
         "thresholds_mm": {"normal_max": float(project.normal_max),
                           "severe_min": float(project.severe_min)},
-        "review_ready": status == "candidate" and all(
-            row["decision"] in ("auto_proposed", "medium_eligible") for row in report
-        ),
+        "review_ready": review_ready,
         "formal_output_allowed": False,
         "diagnostics": diagnostics,
     }
+
+
+def _report_ready(report: list[dict]) -> bool:
+    return all(row["decision"] in ("auto_proposed", "medium_eligible") for row in report)
+
+
+def _objective(result: Fit, soft: list[tuple[Difference, Fraction]]) -> dict:
+    total = sum((weight for _, weight in soft), Fraction())
+    rms = sqrt(float(result.weighted_sse / total)) if total else 0
+    return {"weighted_sse_mm2": _json_number(result.weighted_sse), "weighted_rms_mm": rms}
+
+
+def _beautify(
+    project: Project, baseline: Fit, geometry: dict, report: list[dict],
+    hard: list[Difference], soft: list[tuple[Difference, Fraction]],
+) -> tuple[Fit, dict, list[dict], list[dict]]:
+    shape = project.shape
+    if isinstance(shape, Layout):
+        wall_ids = [wall.id for wall in shape.walls]
+        wall_spans = shape.required_spans()[:len(wall_ids)]
+    else:
+        wall_ids = shape.walls
+        spans = shape.required_spans()
+        wall_spans = [spans[index] for index in (3, 2, 5, 0)]
+    preferred_widths = [
+        Preference(identifier, start, end, project.preferences.common_thicknesses)
+        for identifier, (start, end, _) in zip(wall_ids, wall_spans)
+    ]
+    preferred_lengths = []
+    visited = set()
+    for equation, _ in soft:
+        pair = (equation.start, equation.end)
+        if pair not in visited:
+            visited.add(pair)
+            value = baseline.difference(*pair)
+            if value is not None and value > 0:
+                preferred_lengths.append(Preference(equation.label, *pair, tail_targets(value)))
+
+    def acceptable(trial: Fit) -> bool:
+        try:
+            _, diagnostics = _geometry(project, trial)
+        except (InvalidProject, OverflowError):
+            return False
+        if diagnostics:
+            return False
+        candidate_report = _measurement_report(project, trial)
+        _apply_review_policy(project, trial, candidate_report, hard, soft, False)
+        return _report_ready(candidate_report)
+
+    preferred = select_preferences(
+        project.coordinates(), hard, soft, baseline, preferred_widths, preferred_lengths,
+        budget=project.preferences.budget, normal_max=project.normal_max,
+        severe_min=project.severe_min, accept=acceptable,
+    )
+    if not preferred.equalities:
+        return baseline, geometry, report, []
+    adjustable = preferred.fit
+    trial_geometry, _ = _geometry(project, adjustable)
+    trial_report = _measurement_report(project, adjustable)
+    _apply_review_policy(project, adjustable, trial_report, hard, soft, False)
+    changes = [
+        {"id": equal.label, "kind": "common_thickness" if equal.label.startswith("W") else "tail",
+         "from_mm": _json_number(baseline.difference(equal.start, equal.end)),
+         "to_mm": _json_number(equal.value)}
+        for equal in preferred.equalities
+    ]
+    return adjustable, trial_geometry, trial_report, changes
 
 
 def _needed_measurements(project: Project, result: Fit) -> list[dict]:
