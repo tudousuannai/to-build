@@ -1,5 +1,6 @@
 """T01 acceptance tests through the public JSON command-line entry point."""
 
+from copy import deepcopy
 import json
 from pathlib import Path
 import subprocess
@@ -18,6 +19,10 @@ class ProjectTestCase(unittest.TestCase):
         self.project = json.loads(FIXTURE.read_text(encoding="utf-8"))
 
     def run_project(self, project, expected_exit=0):
+        project = deepcopy(project)
+        config = project.setdefault("config", {})
+        if isinstance(config, dict):
+            config.setdefault("preferences", {"enabled": False})
         with tempfile.TemporaryDirectory() as temporary_dir:
             input_file = Path(temporary_dir) / "project.json"
             original = json.dumps(project)
