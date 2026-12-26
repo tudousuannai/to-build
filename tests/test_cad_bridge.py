@@ -21,11 +21,19 @@ class CadBridgeTests(unittest.TestCase):
         self.project = self.job / "project.json"
         shutil.copyfile(FIXTURE, self.project)
 
-    def run_bridge(self, expected_exit):
+    def run_bridge(self, expected_exit, *, external=False):
         original = self.project.read_bytes()
+        if external:
+            bootstrap = (
+                "import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); "
+                "runpy.run_module('survey_solver.cad_bridge', run_name='__main__', alter_sys=True)"
+            )
+            arguments = ["-c", bootstrap, str(ROOT)]
+        else:
+            arguments = ["-m", "survey_solver.cad_bridge"]
         result = subprocess.run(
-            [sys.executable, "-m", "survey_solver.cad_bridge", str(self.job)],
-            cwd=ROOT, capture_output=True, check=False, timeout=30,
+            [sys.executable, *arguments, str(self.job)],
+            cwd=self.job if external else ROOT, capture_output=True, check=False, timeout=30,
         )
         self.assertEqual(result.returncode, expected_exit, result.stderr)
         self.assertEqual(self.project.read_bytes(), original)
@@ -69,6 +77,12 @@ class CadBridgeTests(unittest.TestCase):
         self.assertIsNone(response["preview"])
         self.assertFalse((self.job / "preview.dxf").exists())
         self.assertEqual((self.job / "preview.tsv").read_text(encoding="ascii"), "STATUS\tinvalid\n")
+
+    def test_external_cad_working_directory_does_not_break_solver_import(self):
+        self.run_bridge(0, external=True)
+        response = self.read_response()
+        self.assertEqual(response["candidate"]["status"], "candidate")
+        self.assertEqual(response["preview"], "preview.dxf")
 
     def test_existing_output_or_active_job_refuses_without_mutating_files(self):
         for name in ("preview.dxf", "preview.tsv", "response.json", "job.lock"):

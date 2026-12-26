@@ -82,7 +82,8 @@ class ProjectStateTests(unittest.TestCase):
             with self.assertRaises(OSError):
                 store.save(self.path, next_state, expected_version=base["version"])
         self.assertEqual(self.path.read_bytes(), original)
-        self.assertEqual(list(self.path.parent.iterdir()), [self.path])
+        self.assertEqual({item.name for item in self.path.parent.iterdir()},
+                         {self.path.name, self.path.name + ".lock"})
         store.save(self.path, next_state, expected_version=base["version"])
         self.assertEqual(store.load(self.path), next_state)
         with self.assertRaises(ValueError):
@@ -102,3 +103,75 @@ class ProjectStateTests(unittest.TestCase):
                 self.path.write_text(json.dumps(modified), encoding="utf-8")
                 with self.assertRaises(ValueError):
                     store.load(self.path)
+
+    def test_stale_branch_cannot_replace_state_even_with_current_version_and_newer_revision(self):
+        base = self.confirmed()
+        first = deepcopy(self.project)
+        first["measurements"][0]["value_mm"] = 3010
+        branch_one = store.revise(base, first)
+        store.save(self.path, branch_one)
+        second = deepcopy(self.project)
+        second["measurements"][0]["value_mm"] = 3020
+        branch_two = store.solve_current(store.revise(base, second))
+        self.assertGreater(branch_two["version"], branch_one["version"])
+        with self.assertRaises(ValueError):
+            store.save(self.path, branch_two, expected_version=branch_one["version"])
+        self.assertEqual(store.load(self.path), branch_one)
+
+    def test_compare_reports_affected_stable_objects_and_preserves_prior_candidate(self):
+        base = self.confirmed()
+        changed = deepcopy(self.project)
+        changed["measurements"][0]["value_mm"] = 3010
+        solved = store.solve_current(store.revise(base, changed))
+        comparison = store.compare_candidates(
+            solved, base["current_candidate"], solved["current_candidate"]
+        )
+        self.assertEqual(comparison["points"]["P2"]["before"][0], 3000)
+        self.assertEqual(comparison["points"]["P2"]["after"][0], 3010)
+        self.assertNotIn("P1", comparison["points"])
+        self.assertIn("W1", comparison["walls"])
+        self.assertEqual(comparison["measurements"]["M1"]["after"]["value_mm"], 3010)
+        self.assertIsNone(store.confirmed_candidate(solved))
+        self.assertEqual(store.confirmed_candidate(base)["points"]["P2"][0], 3000)
+
+    def test_correct_and_change_confidence_preserve_original_measurement_and_require_review(self):
+        base = self.confirmed()
+        corrected = store.change_measurement(base, "M1", "correct", value_mm=3015)
+        locked = store.change_measurement(corrected, "M1", "confidence", confidence="locked")
+        old_project = locked["revisions"][base["current_revision"]]
+        updated_project = locked["revisions"][locked["current_revision"]]
+        self.assertEqual(old_project["measurements"][0], self.project["measurements"][0])
+        self.assertEqual(updated_project["measurements"][0]["value_mm"], 3015)
+        self.assertEqual(updated_project["measurements"][0]["confidence"], "locked")
+        self.assertEqual(locked["history"][-2]["operation"], "correct")
+        self.assertEqual(locked["history"][-1]["operation"], "confidence")
+        solved = store.solve_current(locked)
+        self.assertIsNone(store.confirmed_candidate(solved))
+        result = solved["candidates"][solved["current_candidate"]]["result"]
+        self.assertEqual(result["points"]["P2"][0], 3015)
+
+    def test_disabled_and_deleted_measurements_stay_in_input_history_and_can_be_restored(self):
+        base = self.confirmed()
+        for operation in ("disable", "delete"):
+            with self.subTest(operation=operation):
+                edited = store.change_measurement(base, "M1", operation)
+                raw = edited["revisions"][edited["current_revision"]]
+                self.assertEqual(raw["measurements"], self.project["measurements"])
+                self.assertEqual(raw["measurement_status"]["M1"], operation)
+                solved = store.solve_current(edited)
+                result = solved["candidates"][solved["current_candidate"]]["result"]
+                self.assertEqual(result["status"], "underdetermined")
+                self.assertIsNone(store.confirmed_candidate(solved))
+                restored = store.solve_current(store.change_measurement(solved, "M1", "restore"))
+                restored_result = restored["candidates"][restored["current_candidate"]]["result"]
+                self.assertEqual(restored_result["status"], "candidate")
+                self.assertEqual(restored_result["points"]["P2"][0], 3000)
+                self.assertIsNone(store.confirmed_candidate(restored))
+
+    def test_confirmation_rejects_direct_input_mutation_after_review(self):
+        confirmed = self.confirmed()
+        raw = confirmed["revisions"][confirmed["current_revision"]]
+        raw["measurements"][0]["value_mm"] = 1234
+        self.assertIsNone(store.confirmed_candidate(confirmed))
+        with self.assertRaises(ValueError):
+            store.confirm(confirmed, confirmed["current_candidate"])
