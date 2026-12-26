@@ -43,6 +43,14 @@ Generate the synthetic fixture under `.venv/<job>/fixture.dxf` in the CAD checko
 
 The AutoCAD 2024 U.61.0.0 engine opened the synthetic DXF and reported ACADVER 24.3 and INSUNITS 4. With SECURELOAD at 1, Core Console canceled loading the adapter from the checkout. The source file hash matched before and after. Use the normal desktop load approval for this project file to proceed with the interactive check.
 
+### AutoCAD 2024 desktop results
+
+On the generated fixture, load the adapter once and configure the three paths above. Run `t11_desktop_probe.scr` through SCRIPT. The script supplies the same entity picks and readings to the public commands. After Python writes the response, zoom out if necessary and run `SVPREVIEW`.
+
+In the Simplified Chinese AutoCAD 2024 desktop, the complete job recorded 3000, 2400, 120, 240, 80 and 173 mm. The candidate measured 3000 × 2400 mm, and SVPREVIEW drew eight unconfirmed edges. The adapter's source check returned true and six model-space entities remained. Removing the Y clear reading from the in-memory test session and running a second job produced an underdetermined result with two preview edges. The fixture was closed without saving and its SHA-256 matched the pre-run hash. Formal export stayed disabled in both jobs.
+
+The desktop run found two AutoLISP type errors. SVS and SVPREVIEW now preserve path strings and the parsed TSV header instead of using the boolean result of AND as data.
+
 ## T13 editor prototype
 
 Load `measurement_editor.lsp` after the rectangle adapter. `SVM` then offers confidence per reading. `SVE` corrects, disables, logically deletes, restores or changes the confidence of a stable M ID. `SVLOCK` locks a reading or restores its prior confidence. `SVNOTE` redraws yellow viewport-only R marks for active field readings. Editing invalidates the currently selected preview.

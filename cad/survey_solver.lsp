@@ -216,9 +216,11 @@
       t)))
 
 (defun svt11:solve (/ job python runner root)
-  (setq python (and *sv-python* (findfile *sv-python*))
-        runner (and *sv-cad-root* (findfile (svt11:path *sv-cad-root* "cad/run_bridge.py")))
-        root (and *sv-job-root* (vl-file-directory-p *sv-job-root*) *sv-job-root*))
+  (setq python (if (= (type *sv-python*) 'STR) (findfile *sv-python*))
+        runner (if (= (type *sv-cad-root*) 'STR)
+                 (findfile (svt11:path *sv-cad-root* "cad/run_bridge.py")))
+        root (if (and (= (type *sv-job-root*) 'STR) (vl-file-directory-p *sv-job-root*))
+               *sv-job-root*))
   (cond
     ((not (svt11:current-p)) (princ "\nRun SVNEW on an unchanged millimetre source rectangle first."))
     ((not (and python runner root))
@@ -252,7 +254,7 @@
      (princ (strcat "\nPreview unavailable. Inspect response.json in " svt11:job)))
     (t
      (setq line (read-line stream)
-           header (and line (svt11:split-tsv line))
+           header (if line (svt11:split-tsv line))
            valid (and (= (length header) 2) (= (car header) "STATUS"))
            count 0)
      (while (setq line (read-line stream))
