@@ -28,7 +28,7 @@ def _publish(path: Path, content: str, encoding: str) -> None:
 def _solve_job(project: Path, preview: Path) -> tuple[dict, int]:
     result = subprocess.run(
         [sys.executable, "-m", "survey_solver", str(project), "--preview-dxf", str(preview)],
-        capture_output=True, timeout=120, check=False,
+        cwd=Path(__file__).resolve().parents[1], capture_output=True, timeout=120, check=False,
     )
     if result.returncode not in (0, 2):
         raise ValueError(f"Solver exited with code {result.returncode}")

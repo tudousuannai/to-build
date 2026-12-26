@@ -1,6 +1,7 @@
 """Versioned local project snapshots and candidate confirmation."""
 
 from copy import deepcopy
+from contextlib import contextmanager
 from hashlib import sha256
 import json
 import os
@@ -46,7 +47,13 @@ def revise(state: dict, project: dict) -> dict:
 
 def solve_current(state: dict) -> dict:
     revision = state["current_revision"]
-    candidate = solve(deepcopy(state["revisions"][revision]))
+    project = deepcopy(state["revisions"][revision])
+    statuses = project.get("measurement_status", {})
+    if statuses:
+        project["measurements"] = [
+            row for row in project["measurements"] if row.get("id") not in statuses
+        ]
+    candidate = solve(project)
     result = _event(state, "solve", revision=revision)
     entry = {"revision": revision, "result": candidate}
     candidate_id = _identity(entry)
@@ -58,10 +65,43 @@ def solve_current(state: dict) -> dict:
     return result
 
 
+def change_measurement(
+    state: dict, identifier: str, operation: str, *, value_mm: int | float | None = None,
+    confidence: str | None = None,
+) -> dict:
+    """Revise a measurement without destroying its original revision."""
+    project = deepcopy(state["revisions"][state["current_revision"]])
+    rows = [row for row in project.get("measurements", []) if row.get("id") == identifier]
+    if len(rows) != 1:
+        raise ValueError("Measurement ID must identify one observation")
+    row = rows[0]
+    statuses = project.setdefault("measurement_status", {})
+    if operation == "correct":
+        if type(value_mm) not in (int, float) or not value_mm > 0:
+            raise ValueError("Measurement correction requires a positive numeric value")
+        _json(value_mm)
+        row["value_mm"] = value_mm
+    elif operation == "confidence":
+        if confidence not in ("normal", "high", "low", "locked"):
+            raise ValueError("Unsupported measurement confidence")
+        row["confidence"] = confidence
+    elif operation in ("disable", "delete"):
+        statuses[identifier] = operation
+    elif operation == "restore" and identifier in statuses:
+        del statuses[identifier]
+    else:
+        raise ValueError("Unsupported measurement operation or state")
+    result = revise(state, project)
+    result["history"][-1].update(kind="measurement", operation=operation, measurement=identifier)
+    return result
+
+
 def _reviewable(state: dict, candidate_id: str) -> dict:
     entry = state["candidates"].get(candidate_id)
+    revision = state["current_revision"]
     if (not entry or state["current_candidate"] != candidate_id or
-            entry["revision"] != state["current_revision"] or _identity(entry) != candidate_id or
+            entry["revision"] != revision or _identity(entry) != candidate_id or
+            revision.split("-", 1)[1] != _identity(state["revisions"][revision]) or
             not entry["result"].get("review_ready") or entry["result"].get("status") != "candidate"):
         raise ValueError("Only the current review-ready candidate can be confirmed")
     return entry["result"]
@@ -90,6 +130,39 @@ def restore(state: dict, revision_id: str) -> dict:
     result = revise(state, state["revisions"][revision_id])
     result["history"][-1].update(kind="restore", source_revision=revision_id)
     return result
+
+
+def compare_candidates(state: dict, previous: str, current: str) -> dict:
+    """Report changed stable geometry and measurement IDs across two snapshots."""
+    try:
+        before, after = (state["candidates"][item]["result"] for item in (previous, current))
+    except KeyError as error:
+        raise ValueError("Candidate snapshot is missing") from error
+    changes = {}
+    for category in ("points", "walls", "openings", "measurements"):
+        old, new = (_comparison_entries(candidate, category) for candidate in (before, after))
+        changes[category] = {
+            identifier: {"before": old.get(identifier), "after": new.get(identifier)}
+            for identifier in sorted(old.keys() | new.keys())
+            if old.get(identifier) != new.get(identifier)
+        }
+    return deepcopy(changes)
+
+
+def _comparison_entries(candidate: dict, category: str) -> dict:
+    entries = candidate.get(category, {})
+    if category == "measurements":
+        return {item["id"]: item for item in entries}
+    if category not in ("walls", "openings"):
+        return entries
+    fields = ("inner", "outer") if category == "walls" else ("corners",)
+    points = candidate.get("points", {})
+    return {
+        identifier: {**item, "coordinates": {
+            point: points.get(point) for field in fields for point in item[field]
+        }}
+        for identifier, item in entries.items()
+    }
 
 
 def load(path: Path) -> dict:
@@ -132,16 +205,41 @@ def save(path: Path, state: dict, *, expected_version: int | None = None) -> Non
     """Create a snapshot or replace an existing snapshot at the expected version."""
     path = Path(path)
     _validate(state)
-    lock = path.with_name(path.name + ".lock")
-    with lock.open("x", encoding="ascii"):
-        pass
+    with _state_lock(path):
+        _save_locked(path, state, expected_version)
+
+
+@contextmanager
+def _state_lock(path: Path):
+    # Keep one stable lock file so competing writers always lock the same inode.
+    # The OS releases the lock if a writer is interrupted.
+    with path.with_name(path.name + ".lock").open("a+b") as stream:
+        stream.seek(0)
+        if os.name == "nt":
+            import msvcrt
+
+            msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+
+
+def _save_locked(path: Path, state: dict, expected_version: int | None) -> None:
     temporary = None
     try:
         if expected_version is None:
             if os.path.lexists(path):
                 raise FileExistsError(path)
-        elif load(path)["version"] != expected_version or state["version"] <= expected_version:
-            raise ValueError("Project state changed or the replacement version is not newer")
+        else:
+            previous = load(path)
+            if previous["version"] != expected_version or state["version"] <= expected_version:
+                raise ValueError("Project state changed or the replacement version is not newer")
+            if (state["history"][:expected_version] != previous["history"] or
+                    any(state["revisions"].get(key) != value for key, value in previous["revisions"].items()) or
+                    any(state["candidates"].get(key) != value for key, value in previous["candidates"].items())):
+                raise ValueError("Replacement must preserve the saved project history")
         with NamedTemporaryFile(dir=path.parent, delete=False) as stream:
             temporary = Path(stream.name)
             stream.write((_json(state) + "\n").encode("ascii"))
@@ -156,4 +254,3 @@ def save(path: Path, state: dict, *, expected_version: int | None = None) -> Non
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
-        lock.unlink()
