@@ -106,6 +106,9 @@
   (cond
     ((/= (getvar "TILEMODE") 1) (princ "\nOpen the Model tab first."))
     ((/= (getvar "INSUNITS") 4) (princ "\nSet confirmed millimetre units on the test copy before SVNEW."))
+    ((and svt13:installed svt11:measurements
+          (not (svt13:replace-project-p)))
+     (princ "\nKept the current recording session."))
     ((not (setq inner (svt11:pick-boundary "\nSelect the inner closed rectangle or its four LINEs. ")))
      (princ "\nInner boundary is not a closed orthogonal WCS XY rectangle."))
     ((not (setq outer (svt11:pick-boundary "\nSelect the outer closed rectangle or its four LINEs. ")))
@@ -117,7 +120,7 @@
                           (append (car inner) (car outer)))
            svt11:originals (append (cadr inner) (cadr outer))
            svt11:drawing (list (getvar "DWGPREFIX") (getvar "DWGNAME"))
-           svt11:measurements nil svt11:job nil)
+           svt11:measurements nil svt11:job nil svt13:history nil)
      (redraw)
      (princ "\nRectangle created in memory. P1 is the inner lower-left datum. Use SVM to record field measurements.")))
   (princ))
@@ -133,7 +136,7 @@
       ((= best distance2) (setq ambiguous t))))
   (if (and (not ambiguous) (<= best radius)) nearest))
 
-(defun svt11:measure (/ first second ref-a ref-b axis kind value prompt index)
+(defun svt11:measure (/ first second ref-a ref-b axis kind value prompt index reading)
   (if (not (svt11:current-p))
     (princ "\nRun SVNEW on an unchanged millimetre source rectangle first.")
     (while
@@ -147,7 +150,7 @@
         (t
          (initget "X Y")
          (setq axis (getkword "\nMeasured projection [X/Y] <X>: ")
-               axis (if (= axis "Y") "y" "x")
+               axis (if (equal axis "Y") "y" "x")
                index (if (= axis "y") 2 1))
          (cond
            ((= (nth index ref-a) (nth index ref-b))
@@ -163,17 +166,27 @@
             (if (not (svt11:positive-decimal value))
               (princ "\nA positive decimal is required. No reading added.")
               (progn
-                (setq svt11:measurements
-                       (append svt11:measurements (list (list axis (car ref-a) (car ref-b) value kind)))
-                      svt11:job nil)
-                (redraw)
+                (setq reading (list axis (car ref-a) (car ref-b) value kind))
+                (if svt13:installed
+                  (svt13:record reading)
+                  (progn
+                    (setq svt11:measurements (append svt11:measurements (list reading))
+                          svt11:job nil)
+                    (redraw)))
                 (princ (strcat "\nRecorded M" (itoa (length svt11:measurements))
                                " " value " mm (field reading)."))))))))))
   (princ))
 
 (defun svt11:json-string (text) (strcat "\"" text "\""))
 
-(defun svt11:write-project (path / stream datum index row buffer)
+(defun svt11:measurement-json (index row)
+  (strcat "{\"id\":\"M" (itoa index) "\",\"axis\":" (svt11:json-string (car row))
+          ",\"from\":" (svt11:json-string (cadr row)) ",\"to\":" (svt11:json-string (caddr row))
+          ",\"value_mm\":" (nth 3 row) ",\"kind\":" (svt11:json-string (nth 4 row))
+          (if (nth 5 row) (strcat ",\"confidence\":" (svt11:json-string (nth 5 row))) "")
+          "}"))
+
+(defun svt11:write-project (path / stream datum index row separator)
   (if (setq stream (open path "w"))
     (progn
       (setq datum (cdar svt11:refs) index 0)
@@ -183,12 +196,12 @@
       (write-line "\"rectangle\":{\"inner\":[\"P1\",\"P2\",\"P3\",\"P4\"],\"outer\":[\"P5\",\"P6\",\"P7\",\"P8\"],\"walls\":[\"W1\",\"W2\",\"W3\",\"W4\"]}," stream)
       (write-line "\"measurements\":[" stream)
       (foreach row svt11:measurements
-        (if (> index 0) (write-line "," stream))
-        (setq index (1+ index)
-              buffer (strcat "{\"id\":\"M" (itoa index) "\",\"axis\":" (svt11:json-string (car row))
-                             ",\"from\":" (svt11:json-string (cadr row)) ",\"to\":" (svt11:json-string (caddr row))
-                             ",\"value_mm\":" (nth 3 row) ",\"kind\":" (svt11:json-string (nth 4 row)) "}"))
-        (write-line buffer stream))
+        (setq index (1+ index))
+        (if (not (nth 6 row))
+          (progn
+            (if separator (write-line "," stream))
+            (write-line (svt11:measurement-json index row) stream)
+            (setq separator t))))
       (write-line "],\"sketch\":{" stream)
       (setq index 0)
       (foreach row svt11:refs
@@ -196,7 +209,9 @@
         (setq index (1+ index))
         (write-line (strcat (svt11:json-string (car row)) ":[" (svt11:num (cadr row)) ","
                            (svt11:num (caddr row)) "]") stream))
-      (write-line "}}" stream)
+      (write-line "}" stream)
+      (if svt13:installed (svt13:write-state stream))
+      (write-line "}" stream)
       (close stream)
       t)))
 

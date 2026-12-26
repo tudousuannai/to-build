@@ -36,3 +36,11 @@ Create the local job root before the test. It must be writable. The checkout pro
 ## Evidence and current limits
 
 This is the T11 rectangle prototype. T12 adds general CAD topology recognition, and T13 adds richer recording and history. This checkpoint requires a real interactive check for entity picking, command collisions, the external process launch, viewport graphics, and source protection. The fixture and bridge checks can run independently.
+
+## T13 editor prototype
+
+Load `measurement_editor.lsp` after the rectangle adapter. `SVM` then offers confidence per reading. `SVE` corrects, disables, logically deletes, restores or changes the confidence of a stable M ID. `SVLOCK` locks a reading or restores its prior confidence. `SVNOTE` redraws yellow viewport-only R marks for active field readings. Editing invalidates the currently selected preview.
+
+At `SVS`, each job includes active solver `measurements`, the complete `measurement_records` catalog, inactive `measurement_status` entries and `measurement_history` with before/after values. The solver uses the active list. The prototype captures edits in the current drawing session and exports those edits to the job JSON. T15 owns reopening this state from disk.
+
+For the physical T13 check, record duplicate observations, leave SVM with Enter and verify both IDs. Correct and disable the second, run SVS, then check the unchanged first input and the inactive second record in the job JSON. Restore the second and lock/unlock it. Verify the status and the solver on each new job, source drawing file hash and entity handles, and disappearance of the yellow marks on redraw. This procedure awaits a licensed full AutoCAD runtime.
