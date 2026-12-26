@@ -49,11 +49,27 @@
           (princ "\nDotted marks locate original measurement references. Use SVR for their meanings.")))))
   (princ))
 
+(defun svt14:approve (/ root interpreter runner choice)
+  (setq root (if (= (type *sv-cad-root*) 'STR) *sv-cad-root*)
+        interpreter (if (= (type *sv-python*) 'STR) (findfile *sv-python*))
+        runner (if root (findfile (svt11:path root "cad/confirm_review.py"))))
+  (cond
+    ((not (svt14:table)) (princ "\nRun SVS and inspect the current report first."))
+    ((not (and interpreter runner)) (princ "\nConfigure the Survey Solver paths first."))
+    (t
+     (initget "Confirm Cancel")
+     (setq choice (getkword "\nConfirm the current reviewed candidate [Confirm/Cancel] <Cancel>: "))
+     (if (equal choice "Confirm")
+       (if (startapp interpreter (strcat (svt11:quote-path runner) " " (svt11:quote-path svt11:job)))
+         (princ (strcat "\nConfirmation requested. Check for confirmed-state.json in " svt11:job))
+         (princ "\nCould not start the local confirmation process.")))))
+  (princ))
+
 (defun svt14:install (/ name conflicts)
   (cond
     ((not svt11:installed) (princ "\nLoad the T11 rectangle adapter before the T14 review prototype."))
     ((not svt14:installed)
-     (foreach name '("SVR" "SVVIEW")
+     (foreach name '("SVR" "SVVIEW" "SVA")
        (if (or (getcname (strcat "_" name)) (getcname name)
                (car (atoms-family 1 (list (strcat "C:" name)))))
          (setq conflicts (cons name conflicts))))
@@ -62,6 +78,7 @@
        (progn
          (eval '(defun c:SVR () (svt14:report)))
          (eval '(defun c:SVVIEW () (svt14:view)))
+         (eval '(defun c:SVA () (svt14:approve)))
          (setq svt14:installed t)
          (princ "\nSurvey Solver read-only review prototype loaded.")))))
   (princ))

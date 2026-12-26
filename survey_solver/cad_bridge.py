@@ -1,6 +1,7 @@
 """Run the offline solver for an isolated CAD preview job."""
 
 import argparse
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -59,14 +60,24 @@ def run_job(directory: Path) -> int:
     try:
         if any(os.path.lexists(path) for path in (preview, rows_file, response)):
             raise FileExistsError("CAD job already has output files")
+        project_hash = None
+        preview_hash = None
         try:
+            source_bytes = project.read_bytes()
             candidate, code = _solve_job(project, preview)
+            if source_bytes != project.read_bytes():
+                raise ValueError("The input project changed during the solve")
+            project_hash = sha256(source_bytes).hexdigest()
             preview_name = preview.name if candidate.get("dxf", {}).get("validation") == "passed" else None
             rows = _preview_rows(preview) if preview_name else []
+            if preview_name:
+                preview_hash = sha256(preview.read_bytes()).hexdigest()
         except (OSError, ValueError, subprocess.TimeoutExpired) as error:
             candidate = invalid(str(error), code="cad_bridge_failure")
             preview_name, rows, code = None, [], 2
-        payload = json.dumps({"candidate": candidate, "preview": preview_name}, allow_nan=False)
+        payload = json.dumps({"candidate": candidate, "preview": preview_name,
+                              "project_sha256": project_hash, "preview_sha256": preview_hash},
+                             allow_nan=False)
         _publish(rows_file, "\n".join([f"STATUS\t{candidate['status']}", *rows]) + "\n", "ascii")
         _publish(response, payload + "\n", "utf-8")
         return code
