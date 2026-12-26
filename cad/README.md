@@ -68,6 +68,10 @@ python cad/run_bridge.py JOB_DIR
 
 The AutoCAD 2024 desktop check selected all six fixture entities and returned nine segments, two proposed boundaries and one unsupported-slope diagnostic for the deliberately unrelated diagonal. Explicitly confirming boundaries 1 and 2 and reusing the six T11 field readings produced a 3000 × 2400 mm candidate. The selection capture remained byte-identical. This confirmation path handles observed, nested rectangles. General layouts and applying repair suggestions still need their own workflow.
 
+For a reviewed multi-room layout, use `--confirm-layout PLAN.json --measurements FIELD.json`. The plan contains the existing solver `datum` and `layout`, plus `cad_points` mapping each solver P ID to its explicitly chosen source vertex IDs. If the plan has openings, `cad_openings` maps each O ID to its reviewed source handle. A gap decision contains `suggestion` (one-based report index) and `decision` (`accept` or `reject`). To accept a gap with a proposed junction, add `endpoints` with one vertex ID per affected segment in report order. Other suggestions remain available for manual review. Approved endpoint moves apply only to the solver's sketch copy.
+
+An AutoCAD 2024 three-room selection captured 20 lines and one gap suggestion. Rejecting the gap blocked project creation. Accepting its specified endpoints produced a three-room candidate with a 5000 mm measured span, even though the sketch span was 10000 mm. The DXF and selection capture hashes were unchanged.
+
 ## T13 editor prototype
 
 Load `measurement_editor.lsp` after the rectangle adapter. `SVM` then offers confidence per reading. `SVE` corrects, disables, logically deletes, restores or changes the confidence of a stable M ID. `SVLOCK` locks a reading or restores its prior confidence. `SVNOTE` redraws yellow viewport-only R marks for active field readings. Editing invalidates the currently selected preview.

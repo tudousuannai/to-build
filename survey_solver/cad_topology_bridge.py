@@ -8,6 +8,8 @@ from pathlib import Path
 from .__main__ import _finite_float, _unique_object
 from .cad_bridge import _publish
 from .cad_topology import analyze_sketch
+from .cad_topology_confirmation import confirmed_layout
+from .model import Project
 
 
 def _number(token: str) -> float:
@@ -28,6 +30,7 @@ def read_selection(path: Path) -> dict:
     entities, excluded = [], []
     current = None
     elevated = False
+    handles = set()
 
     def finish():
         if current is not None:
@@ -41,6 +44,9 @@ def read_selection(path: Path) -> dict:
         if len(fields) == 5 and fields[0] == "ENTITY" and fields[4] in ("0", "1"):
             finish()
             _, handle, kind, layer, closed = fields
+            if not handle or ":" in handle or handle.casefold() in handles:
+                raise ValueError("Selection requires nonempty unique CAD handles")
+            handles.add(handle.casefold())
             current = {"handle": handle, "kind": kind, "layer": layer, "closed": closed == "1",
                        "vertices": [], "bulges": []}
             elevated = False
@@ -84,7 +90,7 @@ def confirmed_rectangle(report: dict, inner_index: int, outer_index: int, measur
                outer_points[2][axis] for axis in range(2)):
         raise ValueError("The chosen outer boundary must strictly enclose the inner boundary")
     identifiers = [f"P{index}" for index in range(1, 9)]
-    return {
+    project = {
         "units": "mm",
         "datum": {"point": "P1", "x": inner_points[0][0], "y": inner_points[0][1]},
         "rectangle": {"inner": identifiers[:4], "outer": identifiers[4:],
@@ -94,20 +100,24 @@ def confirmed_rectangle(report: dict, inner_index: int, outer_index: int, measur
         "cad_topology": {"confirmed_boundary_numbers": [inner_index, outer_index],
                          "inner_segments": inner["segments"], "outer_segments": outer["segments"]},
     }
+    Project.parse(project)
+    return project
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("job", type=Path)
-    parser.add_argument("--confirm-rectangle", type=int, nargs=2, metavar=("INNER", "OUTER"))
+    confirmation = parser.add_mutually_exclusive_group()
+    confirmation.add_argument("--confirm-rectangle", type=int, nargs=2, metavar=("INNER", "OUTER"))
+    confirmation.add_argument("--confirm-layout", type=Path, metavar="PLAN_JSON")
     parser.add_argument("--measurements", type=Path, help="JSON list or existing project measurements")
     args = parser.parse_args()
     result_path = args.job / "topology-response.json"
     summary_path = args.job / "topology-summary.tsv"
-    if args.confirm_rectangle:
+    if args.confirm_rectangle or args.confirm_layout:
         try:
             if args.measurements is None:
-                raise ValueError("Explicit rectangle confirmation requires a measurements file")
+                raise ValueError("Explicit topology confirmation requires a measurements file")
             recorded = json.loads(result_path.read_text(encoding="utf-8"))
             report = read_selection(args.job / "topology.tsv")
             if recorded != {"status": "review", "report": report}:
@@ -117,13 +127,19 @@ def main() -> int:
                                   object_pairs_hook=_unique_object)
             if isinstance(readings, dict):
                 readings = readings.get("measurements")
-            project = confirmed_rectangle(report, *args.confirm_rectangle, readings)
+            if args.confirm_layout:
+                plan = json.loads(args.confirm_layout.read_text(encoding="utf-8-sig"),
+                                  parse_float=_finite_float, parse_constant=_finite_float,
+                                  object_pairs_hook=_unique_object)
+                project = confirmed_layout(report, plan, readings)
+            else:
+                project = confirmed_rectangle(report, *args.confirm_rectangle, readings)
             _publish(args.job / "project.json", json.dumps(project, allow_nan=False) + "\n", "utf-8")
         except (OSError, ValueError) as error:
             parser.error(str(error))
         return 0
     if args.measurements:
-        parser.error("--measurements requires --confirm-rectangle")
+        parser.error("--measurements requires a topology confirmation option")
     if result_path.exists() or summary_path.exists():
         parser.error("Topology job already has output files")
     try:
