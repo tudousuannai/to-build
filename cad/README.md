@@ -55,6 +55,19 @@ The desktop run found two AutoLISP type errors. SVS and SVPREVIEW now preserve p
 
 From the integration checkout, run `python -m survey_solver.cad_topology_dxf fixture.dxf --wall-layer SKETCH_INNER --wall-layer SKETCH_OUTER --opening-layer OPENINGS --tolerance-mm 0`. Specify each sketch wall layer separately. The tool reads model-space entities and returns candidates with stable DXF handles. The T11 fixture produced two boundary candidates and eight segments. Repair and confirmation remain separate steps.
 
+### T12 desktop selection and rectangle confirmation
+
+After configuring the checkout and job paths, load `topology_review.lsp` after `survey_solver.lsp`. Run `SVTOPO`, select the relevant model-space entities, and enter the dedicated opening layer and repair suggestion tolerance. Run `SVTOPCHECK` after the bridge completes. The job holds the selection capture and a JSON review report. Boundary numbers are the one-based order of `boundary_candidates` in that report.
+
+To use two reviewed rectangular boundaries, explicitly supply the inner and outer numbers and a JSON file of field measurements. The command verifies the recorded report against its selection capture, saves the chosen CAD segment IDs and creates a new solver project. The supplied measurements determine the candidate dimensions.
+
+~~~text
+python cad/run_topology.py JOB_DIR --confirm-rectangle 1 2 --measurements FIELD_PROJECT.json
+python cad/run_bridge.py JOB_DIR
+~~~
+
+The AutoCAD 2024 desktop check selected all six fixture entities and returned nine segments, two proposed boundaries and one unsupported-slope diagnostic for the deliberately unrelated diagonal. Explicitly confirming boundaries 1 and 2 and reusing the six T11 field readings produced a 3000 × 2400 mm candidate. The selection capture remained byte-identical. This confirmation path handles observed, nested rectangles. General layouts and applying repair suggestions still need their own workflow.
+
 ## T13 editor prototype
 
 Load `measurement_editor.lsp` after the rectangle adapter. `SVM` then offers confidence per reading. `SVE` corrects, disables, logically deletes, restores or changes the confidence of a stable M ID. `SVLOCK` locks a reading or restores its prior confidence. `SVNOTE` redraws yellow viewport-only R marks for active field readings. Editing invalidates the currently selected preview.
