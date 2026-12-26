@@ -1,0 +1,8 @@
+(princ (strcat "\nSV_HOST=" (getvar "ACADVER") "|UNITS=" (itoa (getvar "INSUNITS")) "|SECURELOAD=" (itoa (getvar "SECURELOAD"))))
+(load (strcat (getvar "DWGPREFIX") "../../cad/survey_solver.lsp") "SV_LOAD_FAILED")
+(princ (strcat "\nSV_COMMAND=" (if (member "C:SVNEW" (atoms-family 1)) "registered" "missing")))
+(setq si (ssget "_X" '((8 . "SKETCH_INNER"))) so (ssget "_X" '((8 . "SKETCH_OUTER"))))
+(if (and si so (= (sslength si) 1) (= (sslength so) 4) svt11:installed) (progn (setq ri (svt11:rectangle (svt11:edges (ssname si 0))) io 0 oe nil) (repeat (sslength so) (setq oe (append oe (svt11:edges (ssname so io))) io (1+ io))) (setq ro (svt11:rectangle oe)) (princ (strcat "\nSV_BOUNDARY=" (if (and ri ro (svt11:inside ri ro)) "pass" "fail")))))
+_.QUIT
+_Y
+

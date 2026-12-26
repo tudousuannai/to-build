@@ -37,6 +37,12 @@ Create the local job root before the test. It must be writable. The checkout pro
 
 This is the T11 rectangle prototype. T12 adds general CAD topology recognition, and T13 adds richer recording and history. This checkpoint requires a real interactive check for entity picking, command collisions, the external process launch, viewport graphics, and source protection. The fixture and bridge checks can run independently.
 
+### AutoCAD 2024 Core Console probe
+
+Generate the synthetic fixture under `.venv/<job>/fixture.dxf` in the CAD checkout and use that job directory as the process working directory. Run `accoreconsole.exe /i "<fixture.dxf>" /s "<checkout>/cad/t11_core_probe.scr"` in the normal Windows user session. Keep the output log and compare the fixture hash before and after. The probe reports `SV_HOST`, `SV_COMMAND` and, after successful loading, `SV_BOUNDARY`. The script discards changes on exit. Interpret a missing marker or a canceled load using the log even when the process exits successfully.
+
+The AutoCAD 2024 U.61.0.0 engine opened the synthetic DXF and reported ACADVER 24.3 and INSUNITS 4. With SECURELOAD at 1, Core Console canceled loading the adapter from the checkout. The source file hash matched before and after. Use the normal desktop load approval for this project file to proceed with the interactive check.
+
 ## T13 editor prototype
 
 Load `measurement_editor.lsp` after the rectangle adapter. `SVM` then offers confidence per reading. `SVE` corrects, disables, logically deletes, restores or changes the confidence of a stable M ID. `SVLOCK` locks a reading or restores its prior confidence. `SVNOTE` redraws yellow viewport-only R marks for active field readings. Editing invalidates the currently selected preview.
