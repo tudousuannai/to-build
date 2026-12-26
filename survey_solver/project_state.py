@@ -45,11 +45,34 @@ def revise(state: dict, project: dict) -> dict:
     return result
 
 
+def _active_measurements(records: list, statuses: dict) -> list:
+    return [row for row in records if row["id"] not in statuses]
+
+
+def _cad_measurement_records(project: dict) -> list:
+    records = project["measurement_records"]
+    statuses = project.get("measurement_status", {})
+    if not isinstance(records, list) or not isinstance(statuses, dict):
+        raise ValueError("Invalid CAD measurement catalog or status map")
+    ids = [row.get("id") for row in records if isinstance(row, dict)]
+    if len(ids) != len(records) or any(not isinstance(item, str) or not item for item in ids):
+        raise ValueError("Invalid CAD measurement ID")
+    if len(set(ids)) != len(ids) or not statuses.keys() <= set(ids):
+        raise ValueError("Duplicate CAD measurement ID or status for an unknown measurement")
+    if any(status not in ("disable", "delete") for status in statuses.values()):
+        raise ValueError("Invalid CAD measurement status")
+    if _active_measurements(records, statuses) != project.get("measurements"):
+        raise ValueError("CAD measurement catalog does not match the active measurements")
+    return records
+
+
 def solve_current(state: dict) -> dict:
     revision = state["current_revision"]
     project = deepcopy(state["revisions"][revision])
     statuses = project.get("measurement_status", {})
-    if statuses:
+    if "measurement_records" in project:
+        _cad_measurement_records(project)
+    elif statuses:
         project["measurements"] = [
             row for row in project["measurements"] if row.get("id") not in statuses
         ]
@@ -71,7 +94,9 @@ def change_measurement(
 ) -> dict:
     """Revise a measurement without destroying its original revision."""
     project = deepcopy(state["revisions"][state["current_revision"]])
-    rows = [row for row in project.get("measurements", []) if row.get("id") == identifier]
+    catalog = "measurement_records" in project
+    records = _cad_measurement_records(project) if catalog else project.get("measurements", [])
+    rows = [row for row in records if row.get("id") == identifier]
     if len(rows) != 1:
         raise ValueError("Measurement ID must identify one observation")
     row = rows[0]
@@ -91,6 +116,8 @@ def change_measurement(
         del statuses[identifier]
     else:
         raise ValueError("Unsupported measurement operation or state")
+    if catalog:
+        project["measurements"] = _active_measurements(records, statuses)
     result = revise(state, project)
     result["history"][-1].update(kind="measurement", operation=operation, measurement=identifier)
     return result
