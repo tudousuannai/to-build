@@ -1,0 +1,21 @@
+{
+  "units": "mm",
+  "datum": {"point": "P1", "x": 0, "y": 0},
+  "rectangle": {
+    "inner": ["P1", "P2", "P3", "P4"],
+    "outer": ["P5", "P6", "P7", "P8"],
+    "walls": ["W1", "W2", "W3", "W4"]
+  },
+  "measurements": [
+    {"id": "M1", "axis": "x", "from": "P1", "to": "P2", "value_mm": 3000, "kind": "clear"},
+    {"id": "M2", "axis": "y", "from": "P1", "to": "P4", "value_mm": 2400, "kind": "clear"},
+    {"id": "M3", "axis": "y", "from": "P5", "to": "P1", "value_mm": 120, "kind": "thickness"},
+    {"id": "M4", "axis": "x", "from": "P2", "to": "P6", "value_mm": 240, "kind": "thickness"},
+    {"id": "M5", "axis": "y", "from": "P4", "to": "P8", "value_mm": 80, "kind": "thickness"},
+    {"id": "M6", "axis": "x", "from": "P5", "to": "P1", "value_mm": 173, "kind": "thickness"}
+  ],
+  "sketch": {
+    "P1": [1, 1], "P2": [4, 1], "P3": [4, 9], "P4": [1, 9],
+    "P5": [-1, 0], "P6": [5, 0], "P7": [5, 10], "P8": [-1, 10]
+  }
+}
