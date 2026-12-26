@@ -44,3 +44,9 @@ Load `measurement_editor.lsp` after the rectangle adapter. `SVM` then offers con
 At `SVS`, each job includes active solver `measurements`, the complete `measurement_records` catalog, inactive `measurement_status` entries and `measurement_history` with before/after values. The solver uses the active list. The prototype captures edits in the current drawing session and exports those edits to the job JSON. T15 owns reopening this state from disk.
 
 For the physical T13 check, record duplicate observations, leave SVM with Enter and verify both IDs. Correct and disable the second, run SVS, then check the unchanged first input and the inactive second record in the job JSON. Restore the second and lock/unlock it. Verify the status and the solver on each new job, source drawing file hash and entity handles, and disappearance of the yellow marks on redraw. This procedure awaits a licensed full AutoCAD runtime.
+
+## T14 read-only review prototype
+
+Load `candidate_review.lsp` after the rectangle adapter. Run `SVS` and allow the local launcher to write `review.tsv`. `SVR` displays solver-assigned severity colors as text with measurement references, original and candidate lengths, residuals, decisions and available reasons. The full response JSON remains available in the job directory. `SVVIEW` toggles between the source view and the unconfirmed candidate overlay with dotted marks locating measured reference pairs. The markings are transient and the source entities retain their original drawing properties.
+
+Repeat on synthetic copies with a missing dimension, eligible medium discrepancy, and severe discrepancy. Compare the screen categories and values with `response.json`. Verify the source-view toggle does not delete or change drawing entities. This checkpoint covers read-only review preparation. The real confirmation workflow and AutoCAD viewport checks remain pending.
