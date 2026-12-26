@@ -51,6 +51,10 @@ In the Simplified Chinese AutoCAD 2024 desktop, the complete job recorded 3000, 
 
 The desktop run found two AutoLISP type errors. SVS and SVPREVIEW now preserve path strings and the parsed TSV header instead of using the boolean result of AND as data.
 
+### T12 read-only DXF topology
+
+From the integration checkout, run `python -m survey_solver.cad_topology_dxf fixture.dxf --wall-layer SKETCH_INNER --wall-layer SKETCH_OUTER --opening-layer OPENINGS --tolerance-mm 0`. Specify each sketch wall layer separately. The tool reads model-space entities and returns candidates with stable DXF handles. The T11 fixture produced two boundary candidates and eight segments. Repair and confirmation remain separate steps.
+
 ## T13 editor prototype
 
 Load `measurement_editor.lsp` after the rectangle adapter. `SVM` then offers confidence per reading. `SVE` corrects, disables, logically deletes, restores or changes the confidence of a stable M ID. `SVLOCK` locks a reading or restores its prior confidence. `SVNOTE` redraws yellow viewport-only R marks for active field readings. Editing invalidates the currently selected preview.
