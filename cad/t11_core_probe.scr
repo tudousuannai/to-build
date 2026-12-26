@@ -5,4 +5,3 @@
 (if (and si so (= (sslength si) 1) (= (sslength so) 4) svt11:installed) (progn (setq ri (svt11:rectangle (svt11:edges (ssname si 0))) io 0 oe nil) (repeat (sslength so) (setq oe (append oe (svt11:edges (ssname so io))) io (1+ io))) (setq ro (svt11:rectangle oe)) (princ (strcat "\nSV_BOUNDARY=" (if (and ri ro (svt11:inside ri ro)) "pass" "fail")))))
 _.QUIT
 _Y
-
