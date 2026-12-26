@@ -1,7 +1,8 @@
 """Solve confirmed orthogonal topology and report the basis of a candidate."""
 
+from decimal import Decimal
 from fractions import Fraction
-from math import sqrt
+from math import isfinite, sqrt
 
 from .constraints import Conflict, Difference, ORIGIN
 from .geometry import validate_layout
@@ -97,8 +98,23 @@ def _report_ready(report: list[dict]) -> bool:
 
 def _objective(result: Fit, soft: list[tuple[Difference, Fraction]]) -> dict:
     total = sum((weight for _, weight in soft), Fraction())
-    rms = sqrt(float(result.weighted_sse / total)) if total else 0
-    return {"weighted_sse_mm2": _json_number(result.weighted_sse), "weighted_rms_mm": rms}
+    sse = result.weighted_sse
+    mean_square = sse / total if total else Fraction()
+    objective = {}
+    try:
+        float(sse)
+        objective["weighted_sse_mm2"] = _json_number(sse)
+    except OverflowError:
+        objective["weighted_sse_mm2"] = None
+        objective["exact_weighted_sse_mm2"] = str(sse)
+    try:
+        rms = sqrt(float(mean_square))
+    except OverflowError:
+        rms = float((Decimal(mean_square.numerator) / Decimal(mean_square.denominator)).sqrt())
+    objective["weighted_rms_mm"] = rms if isfinite(rms) else None
+    if not isfinite(rms):
+        objective["exact_weighted_mean_square_mm2"] = str(mean_square)
+    return objective
 
 
 def _beautify(

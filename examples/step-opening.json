@@ -1,0 +1,212 @@
+{
+  "units": "mm",
+  "datum": {
+    "point": "P1",
+    "x": -11.5,
+    "y": 101.25
+  },
+  "layout": {
+    "walls": [
+      {
+        "id": "W1",
+        "inner": [
+          "P1",
+          "P2"
+        ],
+        "outer": [
+          "P6",
+          "P7"
+        ],
+        "direction": "horizontal",
+        "outer_side": "negative"
+      },
+      {
+        "id": "W2",
+        "inner": [
+          "P2",
+          "P3"
+        ],
+        "outer": [
+          "P8",
+          "P9"
+        ],
+        "direction": "horizontal",
+        "outer_side": "negative"
+      },
+      {
+        "id": "W3",
+        "inner": [
+          "P3",
+          "P4"
+        ],
+        "outer": [
+          "P9",
+          "P10"
+        ],
+        "direction": "vertical",
+        "outer_side": "positive"
+      },
+      {
+        "id": "W4",
+        "inner": [
+          "P4",
+          "P5"
+        ],
+        "outer": [
+          "P10",
+          "P11"
+        ],
+        "direction": "horizontal",
+        "outer_side": "positive"
+      },
+      {
+        "id": "W5",
+        "inner": [
+          "P5",
+          "P1"
+        ],
+        "outer": [
+          "P11",
+          "P6"
+        ],
+        "direction": "vertical",
+        "outer_side": "negative"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "R1",
+        "boundary": [
+          "P1",
+          "P2",
+          "P3",
+          "P4",
+          "P5"
+        ]
+      }
+    ],
+    "continuations": [
+      {
+        "walls": [
+          "W1",
+          "W2"
+        ],
+        "inner_join": "P2",
+        "outer_ends": [
+          "P7",
+          "P8"
+        ]
+      }
+    ],
+    "openings": [
+      {
+        "id": "O1",
+        "wall": "W2",
+        "corners": [
+          "P21",
+          "P22",
+          "P23",
+          "P24"
+        ],
+        "depth_mode": "wall",
+        "anchor_face": "inner"
+      }
+    ]
+  },
+  "measurements": [
+    {
+      "id": "M1",
+      "axis": "x",
+      "from": "P1",
+      "to": "P3",
+      "value_mm": 3000,
+      "kind": "clear"
+    },
+    {
+      "id": "M2",
+      "axis": "x",
+      "from": "P1",
+      "to": "P2",
+      "value_mm": 1500,
+      "kind": "offset",
+      "confidence": "locked"
+    },
+    {
+      "id": "M3",
+      "axis": "x",
+      "from": "P6",
+      "to": "P1",
+      "value_mm": 120,
+      "kind": "thickness"
+    },
+    {
+      "id": "M4",
+      "axis": "x",
+      "from": "P3",
+      "to": "P9",
+      "value_mm": 120,
+      "kind": "thickness"
+    },
+    {
+      "id": "M5",
+      "axis": "x",
+      "from": "P6",
+      "to": "P9",
+      "value_mm": 3240,
+      "kind": "span"
+    },
+    {
+      "id": "M6",
+      "axis": "y",
+      "from": "P7",
+      "to": "P1",
+      "value_mm": 120,
+      "kind": "thickness"
+    },
+    {
+      "id": "M7",
+      "axis": "y",
+      "from": "P8",
+      "to": "P2",
+      "value_mm": 173,
+      "kind": "thickness"
+    },
+    {
+      "id": "M8",
+      "axis": "y",
+      "from": "P1",
+      "to": "P5",
+      "value_mm": 2400,
+      "kind": "clear"
+    },
+    {
+      "id": "M9",
+      "axis": "y",
+      "from": "P5",
+      "to": "P11",
+      "value_mm": 120,
+      "kind": "thickness"
+    },
+    {
+      "id": "M10",
+      "axis": "x",
+      "from": "P2",
+      "to": "P21",
+      "value_mm": 250,
+      "kind": "offset"
+    },
+    {
+      "id": "M11",
+      "axis": "x",
+      "from": "P21",
+      "to": "P22",
+      "value_mm": 900,
+      "kind": "opening_width"
+    }
+  ],
+  "config": {
+    "preferences": {
+      "enabled": false
+    }
+  }
+}

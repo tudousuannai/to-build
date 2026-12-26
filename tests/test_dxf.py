@@ -65,7 +65,8 @@ class DxfAcceptanceTest(ProjectTestCase):
             self.assertEqual(line.dxf.layer, WALL_LAYER)
             self.assert_distance(line.dxf.start.z, 0)
             self.assert_distance(line.dxf.end.z, 0)
-            actual.append(edge(line.dxf.start.xy, line.dxf.end.xy))
+            actual.append(edge((line.dxf.start.x, line.dxf.start.y),
+                               (line.dxf.end.x, line.dxf.end.y)))
         self.assertEqual(len(actual), len(expected))
         for seen, wanted in zip(sorted(actual), expected):
             self.assertGreater(math.dist(*seen), 0)
@@ -87,7 +88,7 @@ class DxfAcceptanceTest(ProjectTestCase):
             self.assertEqual(opening.dxf.layer, OPENING_LAYER)
             self.assertTrue(opening.closed)
             self.assertFalse(opening.has_arc)
-            corners = [tuple(v.xy) for v in opening.vertices_in_wcs()]
+            corners = [(v.x, v.y) for v in opening.vertices_in_wcs()]
             self.assertEqual(len(corners), 4)
             expected_corners = [result["points"][name] for name in result["openings"]["O1"]["corners"]]
             for actual, expected in zip(sorted(corners), sorted(expected_corners)):
