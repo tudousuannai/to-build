@@ -62,6 +62,8 @@ class TopologyTests(unittest.TestCase):
         small = analyze(records, 0.5)
         larger = analyze(records, 1.5)
         self.assertEqual(small["segments"], larger["segments"])
+        self.assertIn(["A:0", "B:0"], larger["collinear_segments"])
+        self.assertEqual(larger["collinear_segments"], small["collinear_segments"])
         self.assertEqual(larger["boundary_candidates"], [])
         self.assertEqual({item["code"] for item in larger["suggestions"]},
                          {"close_gap", "trim_overhang", "axis_alignment", "collinear_offset"})

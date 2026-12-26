@@ -89,7 +89,7 @@ def analyze_sketch(
     for item in walls:
         joints[item.start].append(item.identifier)
         joints[item.end].append(item.identifier)
-    parallel, blocked = _compare_pairs(walls, tolerance, suggestions)
+    parallel, collinear, blocked = _compare_pairs(walls, tolerance, suggestions)
     cycles = _boundaries([wall for wall in walls if wall.identifier not in blocked])
     return {
         "units": "mm",
@@ -99,6 +99,7 @@ def analyze_sketch(
         "connections": [{"point": _public(point), "segments": sorted(identifiers)}
                         for point, identifiers in sorted(joints.items()) if len(identifiers) > 1],
         "parallel_faces": parallel,
+        "collinear_segments": collinear,
         "boundary_candidates": cycles,
         "opening_candidates": openings,
         "suggestions": suggestions,
@@ -173,18 +174,20 @@ def _suggest(code: str, *items: Segment, point: Point | None = None) -> dict:
 
 
 def _compare_pairs(walls, tolerance, suggestions):
-    parallel, blocked = [], set()
+    parallel, collinear, blocked = [], [], set()
     for first, second in combinations(walls, 2):
         if first.axis == second.axis:
             separation = abs(first.start[1 - first.axis] - second.start[1 - first.axis])
             overlap = min(first.span[1], second.span[1]) - max(first.span[0], second.span[0])
+            if separation == 0:
+                collinear.append([first.identifier, second.identifier])
             if overlap > 0 and separation > 0:
                 parallel.append({"segments": [first.identifier, second.identifier],
                                  "requires_confirmation": True})
             if separation == 0 and overlap > 0:
                 suggestions.append(_suggest("resolve_overlap", first, second))
                 blocked.update((first.identifier, second.identifier))
-            elif separation and separation <= tolerance and overlap >= -tolerance:
+            elif separation and separation**2 + max(0, -overlap)**2 <= tolerance**2:
                 suggestions.append(_suggest("collinear_offset", first, second))
             elif separation == 0 and -tolerance <= overlap < 0:
                 suggestions.append(_suggest("close_gap", first, second))
@@ -201,9 +204,10 @@ def _compare_pairs(walls, tolerance, suggestions):
                 code = "trim_overhang"
             suggestions.append(_suggest(code, first, second, point=cross))
             blocked.update((first.identifier, second.identifier))
-        elif min(dx, dy) >= -tolerance and max(dx, dy) <= tolerance:
+        elif (min(dx, dy) >= -tolerance and max(dx, dy) <= tolerance
+              and min(0, dx)**2 + min(0, dy)**2 <= tolerance**2):
             suggestions.append(_suggest("close_gap", first, second, point=cross))
-    return parallel, blocked
+    return parallel, collinear, blocked
 
 
 def _distance_to_end(value: Fraction, segment: Segment) -> Fraction:
