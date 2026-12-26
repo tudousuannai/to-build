@@ -159,6 +159,15 @@ def restore(state: dict, revision_id: str) -> dict:
     return result
 
 
+def restore_last_confirmed(state: dict) -> dict:
+    """Start a new revision using the most recently explicitly confirmed input."""
+    for event in reversed(state["history"]):
+        if event["kind"] == "confirm":
+            candidate = state["candidates"][event["candidate"]]
+            return restore(state, candidate["revision"])
+    raise ValueError("No confirmed version to restore")
+
+
 def compare_candidates(state: dict, previous: str, current: str) -> dict:
     """Report changed stable geometry and measurement IDs across two snapshots."""
     try:

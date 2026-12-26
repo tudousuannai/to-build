@@ -134,6 +134,25 @@ class ProjectStateTests(unittest.TestCase):
         self.assertIsNone(store.confirmed_candidate(solved))
         self.assertEqual(store.confirmed_candidate(base)["points"]["P2"][0], 3000)
 
+    def test_restore_latest_confirmed_revision_after_reopening_edited_project(self):
+        initial = self.confirmed()
+        revised = store.change_measurement(initial, "M1", "correct", value_mm=3010)
+        solved = store.solve_current(revised)
+        approved = store.confirm(solved, solved["current_candidate"])
+        broken = store.solve_current(store.change_measurement(approved, "M1", "disable"))
+        store.save(self.path, broken)
+        restored = store.restore_last_confirmed(store.load(self.path))
+        rebuilt = store.solve_current(restored)
+        self.assertIsNone(store.confirmed_candidate(rebuilt))
+        self.assertEqual(restored["history"][-1]["source_revision"], approved["current_revision"])
+        self.assertEqual(rebuilt["candidates"][rebuilt["current_candidate"]]["result"],
+                         store.confirmed_candidate(approved))
+        for candidate_id in (initial["current_candidate"], approved["current_candidate"]):
+            self.assertEqual(rebuilt["candidates"][candidate_id], broken["candidates"][candidate_id])
+        self.assertNotEqual(rebuilt["current_candidate"], approved["current_candidate"])
+        with self.assertRaisesRegex(ValueError, "No confirmed version"):
+            store.restore_last_confirmed(store.new_state(self.project))
+
     def test_correct_and_change_confidence_preserve_original_measurement_and_require_review(self):
         base = self.confirmed()
         corrected = store.change_measurement(base, "M1", "correct", value_mm=3015)
