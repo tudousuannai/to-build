@@ -148,3 +148,56 @@ class DxfAcceptanceTest(ProjectTestCase):
             )
             self.assertEqual(output.read_bytes(), original)
             self.assertTrue(result["diagnostics"])
+
+    def test_dxf_preserves_representable_dimensions_and_refuses_large_coordinate_rounding(self):
+        self.project["measurements"][0].update(value_mm=3001, confidence="locked")
+        with tempfile.TemporaryDirectory() as folder:
+            for datum_x, representable in ((10**12, True), (10**17, False)):
+                with self.subTest(datum=datum_x):
+                    self.project["datum"]["x"] = datum_x
+                    output = Path(folder, f"datum-{datum_x}.dxf")
+                    result = self.run_project(
+                        self.project, expected_exit=0 if representable else 2,
+                        arguments=("--preview-dxf", str(output)),
+                    )
+                    self.assertEqual(result["status"], "candidate")
+                    self.assertEqual(result["points"]["P2"][0] - result["points"]["P1"][0], 3001)
+                    self.assertEqual(output.exists(), representable)
+                    if representable:
+                        modelspace = self.assert_preview(output, result)
+                        self.assert_wall_edges_match(modelspace, result)
+                    else:
+                        self.assert_precision_refusal(result)
+                        self.assertEqual(list(Path(folder).glob(f"datum-{datum_x}*")), [])
+
+    def test_dxf_refuses_distinct_exact_vertices_that_convert_to_the_same_double(self):
+        self.project["datum"]["x"] = 2**53
+        self.project["measurements"][0].update(value_mm=1, confidence="locked")
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder, "collision.dxf")
+            result = self.run_project(
+                self.project, expected_exit=2, arguments=("--preview-dxf", str(output))
+            )
+            start, end = (result["points"][point][0] for point in ("P1", "P2"))
+            self.assertEqual(end - start, 1)
+            self.assertEqual(float(start), float(end))
+            self.assert_precision_refusal(result)
+            self.assertEqual(list(Path(folder).iterdir()), [])
+
+    def test_dxf_preserves_small_nonzero_wall_spacing(self):
+        self.project["measurements"][0].update(value_mm=1e-6, confidence="locked")
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder, "small-span.dxf")
+            result = self.run_project(self.project, arguments=("--preview-dxf", str(output)))
+            modelspace = self.assert_preview(output, result)
+            self.assert_wall_edges_match(modelspace, result)
+            lengths = [math.dist(line.dxf.start, line.dxf.end) for line in modelspace.query("LINE")]
+            self.assertTrue(math.isclose(min(lengths), 1e-6, abs_tol=1e-15))
+
+    def assert_precision_refusal(self, result):
+        self.assertIs(result["formal_output_allowed"], False)
+        self.assertNotIn("dxf", result)
+        self.assertTrue(any(
+            item["code"] == "export_blocked" and "precision" in item["message"].lower()
+            for item in result["diagnostics"]
+        ))
