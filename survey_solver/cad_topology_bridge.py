@@ -1,6 +1,7 @@
 """Analyze an immutable selection capture produced by the CAD desktop."""
 
 import argparse
+from hashlib import sha256
 import json
 from math import isfinite
 from pathlib import Path
@@ -20,7 +21,10 @@ def _number(token: str) -> float:
 
 
 def read_selection(path: Path) -> dict:
-    rows = path.read_text(encoding="utf-8-sig").splitlines()
+    return _read_selection(path.read_text(encoding="utf-8-sig").splitlines())
+
+
+def _read_selection(rows: list[str]) -> dict:
     if not rows:
         raise ValueError("Selection capture is empty")
     header = rows[0].split("\t")
@@ -64,6 +68,24 @@ def read_selection(path: Path) -> dict:
                             opening_layer=opening_layer)
     report["diagnostics"].extend(excluded)
     return report
+
+
+def capture_identity(path: Path) -> str:
+    """Identify observed geometry before virtual repairs, independent of selection order."""
+    rows = path.read_text(encoding="utf-8-sig").splitlines()
+    _read_selection(rows)
+    return _capture_identity(rows)
+
+
+def _capture_identity(rows: list[str]) -> str:
+    header, *rows = rows
+    entities = []
+    for row in rows:
+        if row.startswith("ENTITY\t"):
+            entities.append([])
+        entities[-1].append(row)
+    canonical = "\n".join([header, *("\n".join(entity) for entity in sorted(entities))])
+    return sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def confirmed_rectangle(report: dict, inner_index: int, outer_index: int, measurements: list) -> dict:
@@ -119,7 +141,8 @@ def main() -> int:
             if args.measurements is None:
                 raise ValueError("Explicit topology confirmation requires a measurements file")
             recorded = json.loads(result_path.read_text(encoding="utf-8"))
-            report = read_selection(args.job / "topology.tsv")
+            selection = (args.job / "topology.tsv").read_text(encoding="utf-8-sig").splitlines()
+            report = _read_selection(selection)
             if recorded != {"status": "review", "report": report}:
                 raise ValueError("Selection no longer matches the recorded topology review")
             readings = json.loads(args.measurements.read_text(encoding="utf-8-sig"),
@@ -134,6 +157,7 @@ def main() -> int:
                 project = confirmed_layout(report, plan, readings)
             else:
                 project = confirmed_rectangle(report, *args.confirm_rectangle, readings)
+            project["cad_topology"]["source_capture_sha256"] = _capture_identity(selection)
             _publish(args.job / "project.json", json.dumps(project, allow_nan=False) + "\n", "utf-8")
         except (OSError, ValueError) as error:
             parser.error(str(error))

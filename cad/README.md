@@ -94,4 +94,16 @@ After a fresh solve, `SVA` offers explicit confirmation of the reviewed candidat
 
 A fresh rectangle selection records the original inner and outer entity handles. Confirmation stores those associations and the source drawing path with the project. Load `project_resume.lsp` after the rectangle adapter and measurement editor. Open the original drawing in Model space, use `SVOPEN` to select the saved JSON snapshot, then run `SVRESUME` after the local validator finishes. The command checks the saved handles and rectangle geometry before restoring the editor.
 
-The session retains the datum, configuration, observation IDs, inactive observations, and measurement history. The confirmed snapshot remains on disk. Editing the restored readings clears the session's confirmation, and `SVS` creates a new candidate for review. The AutoCAD 2024 synthetic smoke check exercised the `SVRESUME` command with a validator-prepared payload and restored an inactive reading without changing the DXF. The file-selection workflow and broader layout coverage still require acceptance.
+The session retains the datum, configuration, observation IDs, inactive observations, and measurement history. The confirmed snapshot remains on disk. Editing the restored readings clears the session's confirmation, and `SVS` creates a new candidate for review. AutoCAD 2024 exercised the file picker, validator, resume command and solve on the synthetic rectangle. Repeating the solve returned the same 3000 mm candidate. A separate restore of inactive M7 produced 3015 mm, with the source DXF unchanged.
+
+For a topology-confirmed layout, the offline session tool reopens the same versioned snapshot, including wall and opening associations. Pass the source drawing to `run_bridge.py` and `confirm_review.py` with `--source` when initially creating that snapshot. The topology confirmation records a fingerprint of the observed selection before any virtual repairs. To check a newly captured selection, pass the original drawing path and the new capture to `verify-capture`. Capture the original entities using the same topology options. Entity selection order can vary.
+
+```text
+python -m survey_solver.project_session confirmed-state.json verify-capture original.dxf topology.tsv
+python -m survey_solver.project_session confirmed-state.json show
+python -m survey_solver.project_session confirmed-state.json solve
+python -m survey_solver.project_session confirmed-state.json record field-observation.json
+python -m survey_solver.project_session confirmed-state.json correct M1 3010
+```
+
+The last three commands save to the versioned state file. A correction or new observation preserves input history and requires review of the new candidate. The observation file contains one existing solver-format measurement object with an unused M ID. Live AutoCAD editor reattachment for general layouts remains pending.

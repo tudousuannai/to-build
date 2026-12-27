@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from .model import Project
 from .solver import solve
 
 
@@ -120,6 +121,25 @@ def change_measurement(
         project["measurements"] = _active_measurements(records, statuses)
     result = revise(state, project)
     result["history"][-1].update(kind="measurement", operation=operation, measurement=identifier)
+    return result
+
+
+def record_measurement(state: dict, observation: dict) -> dict:
+    """Append one field observation while retaining all saved input revisions."""
+    project = deepcopy(state["revisions"][state["current_revision"]])
+    active = project["measurements"]
+    catalog = _cad_measurement_records(project) if "measurement_records" in project else active
+    identifier = observation.get("id") if isinstance(observation, dict) else None
+    if not isinstance(identifier, str) or not identifier or any(row["id"] == identifier for row in catalog):
+        raise ValueError("Specify a new stable measurement ID")
+    if "cad_rectangle_handles" in project and identifier != f"M{len(catalog) + 1}":
+        raise ValueError("A CAD rectangle requires the next consecutive measurement ID")
+    catalog.append(observation)
+    if catalog is not active:
+        active.append(observation)
+    Project.parse(project)
+    result = revise(state, project)
+    result["history"][-1].update(kind="measurement", operation="record", measurement=identifier)
     return result
 
 
