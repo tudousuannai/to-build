@@ -126,7 +126,8 @@
            svt11:originals (append (cadr inner) (cadr outer))
            svt11:inner-count (length (cadr inner))
            svt11:drawing (list (getvar "DWGPREFIX") (getvar "DWGNAME"))
-           svt11:measurements nil svt11:job nil svt13:history nil)
+           svt11:measurements nil svt11:job nil svt13:history nil
+           svt15:config nil svt15:confirmation nil svt15:datum nil)
      (redraw)
      (princ "\nRectangle created in memory. P1 is the inner lower-left datum. Use SVM to record field measurements.")))
   (princ))
@@ -206,10 +207,13 @@
 (defun svt11:write-project (path / stream datum index row separator)
   (if (setq stream (open path "w"))
     (progn
-      (setq datum (cdar svt11:refs) index 0)
+      (setq datum (if svt15:datum svt15:datum
+                   (mapcar 'svt11:num (list (cadar svt11:refs) (caddar svt11:refs))))
+            index 0)
       (write-line "{\"units\":\"mm\"," stream)
-      (write-line (strcat "\"datum\":{\"point\":\"P1\",\"x\":" (svt11:num (car datum))
-                          ",\"y\":" (svt11:num (cadr datum)) "},") stream)
+      (if svt15:config (write-line (strcat "\"config\":" svt15:config ",") stream))
+      (write-line (strcat "\"datum\":{\"point\":\"P1\",\"x\":" (car datum)
+                          ",\"y\":" (cadr datum) "},") stream)
       (write-line "\"rectangle\":{\"inner\":[\"P1\",\"P2\",\"P3\",\"P4\"],\"outer\":[\"P5\",\"P6\",\"P7\",\"P8\"],\"walls\":[\"W1\",\"W2\",\"W3\",\"W4\"]}," stream)
       (write-line "\"measurements\":[" stream)
       (foreach row svt11:measurements
@@ -250,7 +254,7 @@
        ((not (svt11:write-project (svt11:path job "project.json")))
         (princ "\nCould not write the project."))
        ((not (startapp python (strcat (svt11:quote-path runner) " " (svt11:quote-path job)
-                                    (svt11:source-option)))))
+                                    (svt11:source-option))))
         (princ "\nCould not start the local Python process."))
        (t
         (setq svt11:job job)

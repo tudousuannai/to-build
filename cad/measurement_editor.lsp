@@ -13,7 +13,7 @@
   (setq confidence (svt13:confidence "\nConfidence [Normal/High/Low/Locked] <Normal>: ")
         reading (append reading (list (if confidence confidence "normal") nil nil))
         svt11:measurements (append svt11:measurements (list reading))
-        svt11:job nil)
+        svt11:job nil svt15:confirmation nil)
   (svt13:notes))
 
 (defun svt13:index (/ token number)
@@ -30,7 +30,7 @@
   (setq svt11:measurements
     (mapcar '(lambda (row) (setq n (1+ n)) (if (= n index) replacement row))
             svt11:measurements)
-        svt11:job nil)
+        svt11:job nil svt15:confirmation nil)
   old)
 
 (defun svt13:updated-row (row value confidence status previous)
