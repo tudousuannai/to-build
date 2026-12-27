@@ -6,6 +6,11 @@
 (defun svt11:quote-path (path)
   (strcat "\"" path "\""))
 
+(defun svt11:source-option ()
+  (if (= (getvar "DWGTITLED") 1)
+    (strcat " --source " (svt11:quote-path (strcat (getvar "DWGPREFIX") (getvar "DWGNAME"))))
+    ""))
+
 (defun svt11:num (value / token)
   (setq token (vl-string-translate "," "." (rtos value 2 14)))
   (cond
@@ -119,6 +124,7 @@
      (setq svt11:refs (mapcar 'cons '("P1" "P2" "P3" "P4" "P5" "P6" "P7" "P8")
                           (append (car inner) (car outer)))
            svt11:originals (append (cadr inner) (cadr outer))
+           svt11:inner-count (length (cadr inner))
            svt11:drawing (list (getvar "DWGPREFIX") (getvar "DWGNAME"))
            svt11:measurements nil svt11:job nil svt13:history nil)
      (redraw)
@@ -186,6 +192,17 @@
           (if (nth 5 row) (strcat ",\"confidence\":" (svt11:json-string (nth 5 row))) "")
           "}"))
 
+(defun svt11:write-handles (stream / data count separator)
+  (write-line ",\"cad_rectangle_handles\":{\"inner\":[" stream)
+  (setq count 0)
+  (foreach data svt11:originals
+    (if (= count svt11:inner-count)
+      (progn (write-line "],\"outer\":[" stream) (setq separator nil)))
+    (if separator (write-line "," stream))
+    (write-line (svt11:json-string (cdr (assoc 5 data))) stream)
+    (setq count (1+ count) separator t))
+  (write-line "]}" stream))
+
 (defun svt11:write-project (path / stream datum index row separator)
   (if (setq stream (open path "w"))
     (progn
@@ -210,6 +227,7 @@
         (write-line (strcat (svt11:json-string (car row)) ":[" (svt11:num (cadr row)) ","
                            (svt11:num (caddr row)) "]") stream))
       (write-line "}" stream)
+      (if svt11:inner-count (svt11:write-handles stream))
       (if svt13:installed (svt13:write-state stream))
       (write-line "}" stream)
       (close stream)
@@ -231,7 +249,8 @@
        ((not (vl-mkdir job)) (princ "\nCould not create a unique job directory."))
        ((not (svt11:write-project (svt11:path job "project.json")))
         (princ "\nCould not write the project."))
-       ((not (startapp python (strcat (svt11:quote-path runner) " " (svt11:quote-path job))))
+       ((not (startapp python (strcat (svt11:quote-path runner) " " (svt11:quote-path job)
+                                    (svt11:source-option)))))
         (princ "\nCould not start the local Python process."))
        (t
         (setq svt11:job job)

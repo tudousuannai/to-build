@@ -46,14 +46,23 @@ class CadConfirmationTests(unittest.TestCase):
             project["measurement_records"] = project["measurements"] + additional
             project["measurement_status"] = {"M7": "disable", "M8": "delete"}
             project["measurement_history"] = [{"operation": "correct", "before": {"id": "M7", "value_mm": 3015}}]
+            project["cad_rectangle_handles"] = {"inner": ["32"], "outer": ["33", "34", "35", "36"]}
             source = json.dumps(project).encode()
             (job / "project.json").write_bytes(source)
-            subprocess.run([sys.executable, "-m", "survey_solver.cad_bridge", str(job)],
+            drawing = job / "source drawing.dxf"
+            subprocess.run([sys.executable, str(self.repository / "cad" / "run_bridge.py"), str(job),
+                            "--source", str(drawing)],
                            check=True, capture_output=True, cwd=self.repository)
-            subprocess.run([sys.executable, str(self.repository / "cad" / "confirm_review.py"), str(job)],
-                           check=True, capture_output=True)
+            self.assertTrue((job / "review.tsv").is_file())
+            command = [sys.executable, str(self.repository / "cad" / "confirm_review.py"), str(job), "--source"]
+            mismatch = subprocess.run([*command, str(job / "different.dxf")], capture_output=True)
+            self.assertEqual(mismatch.returncode, 2)
+            self.assertIn(b"Source drawing does not match", mismatch.stderr)
+            subprocess.run([*command, str(drawing)], check=True, capture_output=True)
             path = job / "confirmed-state.json"
             original = load(path)
+            self.assertEqual(original["sketch_ref"], str(drawing.resolve()))
+            self.assertEqual(original["entity_map"], project["cad_rectangle_handles"])
             revision = original["current_revision"]
             self.assertEqual(confirmed_candidate(original)["points"]["P2"], [3000, 0])
             repeated = solve_current(original)

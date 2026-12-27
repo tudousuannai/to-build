@@ -48,7 +48,7 @@ def _preview_rows(preview: Path) -> list[str]:
     return rows
 
 
-def run_job(directory: Path) -> int:
+def run_job(directory: Path, *, source_drawing: Path | None = None) -> int:
     directory = directory.resolve(strict=True)
     project = directory / "project.json"
     preview = directory / "preview.dxf"
@@ -75,7 +75,8 @@ def run_job(directory: Path) -> int:
         except (OSError, ValueError, subprocess.TimeoutExpired) as error:
             candidate = invalid(str(error), code="cad_bridge_failure")
             preview_name, rows, code = None, [], 2
-        payload = json.dumps({"candidate": candidate, "preview": preview_name,
+        sketch_ref = str(source_drawing.resolve()) if source_drawing is not None else None
+        payload = json.dumps({"candidate": candidate, "preview": preview_name, "source_drawing": sketch_ref,
                               "project_sha256": project_hash, "preview_sha256": preview_hash},
                              allow_nan=False)
         _publish(rows_file, "\n".join([f"STATUS\t{candidate['status']}", *rows]) + "\n", "ascii")
@@ -88,9 +89,10 @@ def run_job(directory: Path) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("job_dir", type=Path)
+    parser.add_argument("--source", type=Path)
     args = parser.parse_args()
     try:
-        return run_job(args.job_dir)
+        return run_job(args.job_dir, source_drawing=args.source)
     except OSError as error:
         print(error, file=sys.stderr)
         return 2

@@ -11,7 +11,7 @@ from review_report import publish_review
 if __name__ == "__main__":
     repository = Path(__file__).resolve().parents[1]
     fresh_job = None
-    if len(sys.argv) == 2 and not sys.argv[1].startswith("-"):
+    if len(sys.argv) >= 2 and not sys.argv[1].startswith("-"):
         job = Path(sys.argv[1]).resolve()
         sys.argv[1] = str(job)
         if not (job / "response.json").exists():
