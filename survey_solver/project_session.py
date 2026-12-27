@@ -6,7 +6,10 @@ from pathlib import Path
 
 from .__main__ import _finite_float, _unique_object
 from .cad_topology_bridge import capture_identity
-from .project_state import change_measurement, confirmed_candidate, load, record_measurement, save, solve_current
+from .project_state import (
+    change_measurement, compare_candidates, confirmed_candidate, last_confirmed_id,
+    load, record_measurement, restore_last_confirmed, save, solve_current,
+)
 
 
 def main() -> int:
@@ -18,6 +21,8 @@ def main() -> int:
     verify.add_argument("drawing", type=Path)
     verify.add_argument("capture", type=Path)
     commands.add_parser("solve", help="Recompute the current revision")
+    commands.add_parser("compare", help="Show changes since the latest confirmation")
+    commands.add_parser("restore-confirmed", help="Recompute the last approved input as a new revision")
     correct = commands.add_parser("correct", help="Correct one reading and recompute")
     correct.add_argument("measurement", help="Stable measurement ID")
     correct.add_argument("millimetres", help="Positive JSON number in millimetres")
@@ -26,6 +31,12 @@ def main() -> int:
     args = parser.parse_args()
     try:
         state = load(args.snapshot)
+        if args.action == "compare":
+            previous = last_confirmed_id(state)
+            current = state["current_candidate"]
+            changes = compare_candidates(state, previous, current)
+            print(json.dumps({"previous": previous, "current": current, "changes": changes}, allow_nan=False))
+            return 0
         if args.action == "verify-capture":
             source = state["sketch_ref"]
             identity = state["entity_map"].get("source_capture_sha256")
@@ -35,7 +46,9 @@ def main() -> int:
                 raise ValueError("Observed CAD geometry does not match the saved selection")
         elif args.action != "show":
             version = state["version"]
-            if args.action == "correct":
+            if args.action == "restore-confirmed":
+                state = restore_last_confirmed(state)
+            elif args.action == "correct":
                 value = json.loads(args.millimetres, parse_float=_finite_float, parse_constant=_finite_float)
                 state = change_measurement(state, args.measurement, "correct", value_mm=value)
             elif args.action == "record":

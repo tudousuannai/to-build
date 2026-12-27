@@ -109,3 +109,14 @@ python -m survey_solver.project_session confirmed-state.json correct M1 3010
 The last three commands save to the versioned state file. A correction or new observation preserves input history and requires review of the new candidate. The observation file contains one existing solver-format measurement object with an unused M ID.
 
 For a multi-room session, also load `topology_review.lsp` before using `SVOPEN` and `SVRESUME`. New layout confirmations embed the original selection so the adapter can check each handle and vertex before restoring reviewed repairs. Older layout snapshots lacking the capture require a fresh reviewed binding. AutoCAD 2024 restored 20 source lines and 10 readings on a synthetic three-room drawing. Editing M1 changed the solved span from 3000 to 3005 mm.
+
+## T16 revision comparison and recovery
+
+Use the same versioned snapshot throughout the edit session. Compare the current candidate against its latest confirmed ancestor before restoring it.
+
+```text
+python -m survey_solver.project_session confirmed-state.json compare
+python -m survey_solver.project_session confirmed-state.json restore-confirmed
+```
+
+The comparison lists changed points, walls, openings and readings by ID. Recovery saves a new revision and recomputes it. The intervening edits and earlier approved candidate remain in history. The restored result requires fresh review.

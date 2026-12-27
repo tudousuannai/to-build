@@ -179,13 +179,19 @@ def restore(state: dict, revision_id: str) -> dict:
     return result
 
 
-def restore_last_confirmed(state: dict) -> dict:
-    """Start a new revision using the most recently explicitly confirmed input."""
+def last_confirmed_id(state: dict) -> str:
     for event in reversed(state["history"]):
         if event["kind"] == "confirm":
-            candidate = state["candidates"][event["candidate"]]
-            return restore(state, candidate["revision"])
+            identifier = event.get("candidate")
+            if identifier not in state["candidates"]:
+                raise ValueError("Confirmed candidate is missing from history")
+            return identifier
     raise ValueError("No confirmed version to restore")
+
+
+def restore_last_confirmed(state: dict) -> dict:
+    """Start a new revision using the most recently explicitly confirmed input."""
+    return restore(state, state["candidates"][last_confirmed_id(state)]["revision"])
 
 
 def compare_candidates(state: dict, previous: str, current: str) -> dict:
