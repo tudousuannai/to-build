@@ -35,6 +35,10 @@ class OpeningOutline:
 
 def export_preview(candidate: dict, destination: Path) -> dict:
     """Publish a verified preview at a new path without replacing any file."""
+    return _write_drawing(candidate, destination, preview=True)
+
+
+def _write_drawing(candidate: dict, destination: Path, *, preview: bool) -> dict:
     if candidate["status"] not in ("candidate", "underdetermined"):
         raise ExportError("DXF previews require a valid or partially determined candidate")
     if candidate.get("units") != "mm":
@@ -63,24 +67,32 @@ def export_preview(candidate: dict, destination: Path) -> dict:
         drawing = ezdxf.new("R2018", units=units.MM)
         drawing.header["$MEASUREMENT"] = 1
         drawing.appids.new(APP_ID)
-        drawing.layers.new(WALL_LAYER, dxfattribs={"color": 5})
-        drawing.layers.new(OPENING_LAYER, dxfattribs={"color": 5})
-        drawing.layers.new(STATUS_LAYER, dxfattribs={"color": 2})
+        wall_layer = WALL_LAYER if preview else "SV_WALL"
+        opening_layer = OPENING_LAYER if preview else "SV_OPENING"
+        drawing.layers.new(wall_layer, dxfattribs={"color": 5})
+        drawing.layers.new(opening_layer, dxfattribs={"color": 5})
         modelspace = drawing.modelspace()
         for edge in edges:
-            entity = modelspace.add_line(edge.start, edge.end, dxfattribs={"layer": WALL_LAYER})
+            entity = modelspace.add_line(edge.start, edge.end, dxfattribs={"layer": wall_layer})
             _attach_references(entity, edge.references)
         for opening in openings:
             entity = modelspace.add_lwpolyline(
-                opening.corners, format="xy", close=True, dxfattribs={"layer": OPENING_LAYER}
+                opening.corners, format="xy", close=True, dxfattribs={"layer": opening_layer}
             )
             _attach_references(entity, opening.references)
-        insert = _cad_point((candidate["datum"]["x"], candidate["datum"]["y"]))
-        modelspace.add_text(label, dxfattribs={"layer": STATUS_LAYER, "height": 50, "insert": insert})
+        if not preview:
+            _add_dimensions(drawing, candidate)
+        if preview:
+            drawing.layers.new(STATUS_LAYER, dxfattribs={"color": 2})
+            insert = _cad_point((candidate["datum"]["x"], candidate["datum"]["y"]))
+            modelspace.add_text(label, dxfattribs={"layer": STATUS_LAYER, "height": 50, "insert": insert})
         with NamedTemporaryFile(dir=destination.parent, suffix=".dxf", delete=False) as stream:
             temporary = Path(stream.name)
         drawing.saveas(temporary)
-        _verify(ezdxf.readfile(temporary), edges, openings, label)
+        if preview:
+            _verify(ezdxf.readfile(temporary), edges, openings, label)
+        else:
+            _verify(ezdxf.readfile(temporary), edges, openings, None, candidate["measurements"])
         if os.name == "nt":
             temporary.rename(destination)
         else:
@@ -92,7 +104,7 @@ def export_preview(candidate: dict, destination: Path) -> dict:
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
-    return {"kind": "preview", "validation": "passed", "path": str(destination),
+    return {"kind": "preview" if preview else "drawing", "validation": "passed", "path": str(destination),
             "wall_edges": len(edges), "openings": len(openings), "dxf_version": "AC1032"}
 
 
@@ -148,7 +160,28 @@ def _attach_references(entity, references: tuple[str, ...]) -> None:
     entity.set_xdata(APP_ID, [(1000, reference) for reference in references])
 
 
-def _verify(drawing, edges: list[Edge], openings: list[OpeningOutline], label: str) -> None:
+def _add_dimensions(drawing, candidate: dict) -> None:
+    drawing.layers.new("SV_DIMENSION", dxfattribs={"color": 7})
+    points = candidate["points"]
+    limits = [min(xy[index] for xy in points.values()) for index in (0, 1)]
+    offsets = [150, 150]
+    for row in candidate["measurements"]:
+        first, last = (_cad_point(points[row[key]]) for key in ("from", "to"))
+        normal = 1 if row["axis"] == "x" else 0
+        base = list(first)
+        base[normal] = limits[normal] - offsets[normal]
+        offsets[normal] += 120
+        style = drawing.modelspace().add_linear_dim(
+            base=base, p1=first, p2=last, angle=0 if normal else 90, text="<>",
+            dxfattribs={"layer": "SV_DIMENSION"},
+            override={"dimtxt": 35, "dimasz": 25, "dimdec": 4, "dimzin": 8, "dimgap": 10},
+        )
+        _attach_references(style.dimension, (row["id"],))
+        style.render()
+
+
+def _verify(drawing, edges: list[Edge], openings: list[OpeningOutline], label: str | None,
+            readings=()) -> None:
     if drawing.dxfversion != "AC1032" or drawing.units != 4:
         raise ExportError("Saved DXF version or millimetre units differ from the candidate")
     auditor = drawing.audit()
@@ -158,15 +191,16 @@ def _verify(drawing, edges: list[Edge], openings: list[OpeningOutline], label: s
     actual_edges = Counter()
     actual_openings = Counter()
     labels = []
+    dimensions = {row["id"]: row for row in readings}
     for entity in drawing.modelspace():
         kind, layer = entity.dxftype(), entity.dxf.layer
-        if kind == "LINE" and layer == WALL_LAYER:
+        if kind == "LINE" and layer == (WALL_LAYER if label else "SV_WALL"):
             start, end = entity.dxf.start, entity.dxf.end
             if start.z or end.z:
                 raise ExportError("Saved wall line is outside the XY plane")
             references = tuple(tag.value for tag in entity.get_xdata(APP_ID))
             actual_edges[((start.x, start.y), (end.x, end.y), references)] += 1
-        elif kind == "LWPOLYLINE" and layer == OPENING_LAYER:
+        elif kind == "LWPOLYLINE" and layer == (OPENING_LAYER if label else "SV_OPENING"):
             if not entity.closed or any(any(point[2:]) for point in entity.get_points()):
                 raise ExportError("Saved opening is not a straight closed rectangle")
             vertices = list(entity.vertices_in_wcs())
@@ -174,6 +208,12 @@ def _verify(drawing, edges: list[Edge], openings: list[OpeningOutline], label: s
                 raise ExportError("Saved opening is outside the XY plane")
             references = tuple(tag.value for tag in entity.get_xdata(APP_ID))
             actual_openings[(tuple((vertex.x, vertex.y) for vertex in vertices), references)] += 1
+        elif kind == "DIMENSION" and layer == "SV_DIMENSION" and not label:
+            identifier, = (tag.value for tag in entity.get_xdata(APP_ID))
+            row = dimensions.pop(identifier, None)
+            if (not row or entity.dxf.text != "<>" or
+                    abs(abs(entity.get_measurement()) - row["candidate_mm"]) > float(PRECISION_MM)):
+                raise ExportError("Saved dimension does not match the measured geometry")
         elif kind == "TEXT" and layer == STATUS_LAYER:
             labels.append(entity.dxf.text)
         else:
@@ -181,5 +221,5 @@ def _verify(drawing, edges: list[Edge], openings: list[OpeningOutline], label: s
 
     expected_edges = Counter((item.start, item.end, item.references) for item in edges)
     expected_openings = Counter((item.corners, item.references) for item in openings)
-    if actual_edges != expected_edges or actual_openings != expected_openings or labels != [label]:
+    if dimensions or actual_edges != expected_edges or actual_openings != expected_openings or labels != ([label] if label else []):
         raise ExportError("Saved DXF geometry, identifiers or preview label differ from the candidate")

@@ -159,3 +159,8 @@
 ### T16 门窗联调（仅本地）
 - 在合成副本上通过版本命令生成原始、更改、恢复三个快照，再由 AutoCAD 2024 SVRESUME / SVS 重算。surve008、surve00a、surve00c 的 M2 及墙体交点分别为 1500、1700、1500 mm，O1 左下角横坐标为 1750、1950、1750 mm，洞口宽 900、深 173 mm。独立 QA 核对三份 DXF、报告与坐标一致，无关图元 3A 保留，回退后与原确认候选无差异，新修订待确认。
 - 用户已暂停 GitHub 上传。以下阶段在本地保存。进入 T17 独立文件交付验证。
+
+### T17 本地独立 DXF
+- 使用 python -m survey_solver.delivery SNAPSHOT SOURCE NEW_FOLDER。复核当前确认和重算一致性后在新目录产生 drawing.dxf、project.json 和 report.json。原图不写入。独立 QA 核对 5 项导出测试。
+- AutoCAD 2024 重开合成图独立几何版，INSUNITS=4，11 条墙线，1 个闭合洞口，模型空间无预览文字。随后加入按求解几何生成的原生 DIMENSION，ezdxf 回读检查实际量值及默认文字占位符。含标注样例在 .venv/t17-dimensions。全套 101 项通过，用时 48.049 秒。
+- 待核对标注版的 AutoCAD 交互、受管理实体更新授权与拒绝流程、DWG。仅本地开发，GitHub 同步暂停。
