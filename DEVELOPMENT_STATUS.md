@@ -164,3 +164,9 @@
 - 使用 python -m survey_solver.delivery SNAPSHOT SOURCE NEW_FOLDER。复核当前确认和重算一致性后在新目录产生 drawing.dxf、project.json 和 report.json。原图不写入。独立 QA 核对 5 项导出测试。
 - AutoCAD 2024 重开合成图独立几何版，INSUNITS=4，11 条墙线，1 个闭合洞口，模型空间无预览文字。随后加入按求解几何生成的原生 DIMENSION，ezdxf 回读检查实际量值及默认文字占位符。含标注样例在 .venv/t17-dimensions。全套 101 项通过，用时 48.049 秒。
 - 待核对标注版的 AutoCAD 交互、受管理实体更新授权与拒绝流程、DWG。仅本地开发，GitHub 同步暂停。
+
+### T17 授权更新与 DWG 回读
+- 在新目录更新已交付 DXF 时使用 python -m survey_solver.delivery SNAPSHOT SOURCE NEW_FOLDER --update-from OLD_FOLDER --authorize-update。核对旧项目、历史、确认及受管几何。仅替换带 SV_SOLVER 标记的受管图元。保留旧目录、原图及未受管手绘内容。
+- 独立 QA 3 项通过，全量 104 项通过（40.821 秒）。包括无授权和失效确认拒绝、洞口位置更新、手绘线和文字句柄及样式保留。
+- 本机 AutoCAD 2024 Core Console 对合成 DXF SAVEAS 为 2018 格式 DWG 后重开，INSUNITS=4，11 项原生标注均为 <>。组码 42 为 -1，改按方向投影端点并读取标注块文字，二者均与报告匹配。证据 .venv/t17-core/values.scr、values.log、result.dwg。此为独立转换演练，产品 CLI 输出 DXF。未验证 AutoCAD 2018 本体或界面排版。
+- 下一步 T18 Windows 离线及保存异常验证。仅本地保存。

@@ -38,7 +38,7 @@ def export_preview(candidate: dict, destination: Path) -> dict:
     return _write_drawing(candidate, destination, preview=True)
 
 
-def _write_drawing(candidate: dict, destination: Path, *, preview: bool) -> dict:
+def _write_drawing(candidate: dict, destination: Path, *, preview: bool, existing=None) -> dict:
     if candidate["status"] not in ("candidate", "underdetermined"):
         raise ExportError("DXF previews require a valid or partially determined candidate")
     if candidate.get("units") != "mm":
@@ -64,13 +64,15 @@ def _write_drawing(candidate: dict, destination: Path, *, preview: bool) -> dict
 
     temporary = None
     try:
-        drawing = ezdxf.new("R2018", units=units.MM)
+        drawing = existing if existing is not None else ezdxf.new("R2018", units=units.MM)
         drawing.header["$MEASUREMENT"] = 1
-        drawing.appids.new(APP_ID)
+        if APP_ID not in drawing.appids:
+            drawing.appids.new(APP_ID)
         wall_layer = WALL_LAYER if preview else "SV_WALL"
         opening_layer = OPENING_LAYER if preview else "SV_OPENING"
-        drawing.layers.new(wall_layer, dxfattribs={"color": 5})
-        drawing.layers.new(opening_layer, dxfattribs={"color": 5})
+        for layer in (wall_layer, opening_layer):
+            if layer not in drawing.layers:
+                drawing.layers.new(layer, dxfattribs={"color": 5})
         modelspace = drawing.modelspace()
         for edge in edges:
             entity = modelspace.add_line(edge.start, edge.end, dxfattribs={"layer": wall_layer})
@@ -92,7 +94,8 @@ def _write_drawing(candidate: dict, destination: Path, *, preview: bool) -> dict
         if preview:
             _verify(ezdxf.readfile(temporary), edges, openings, label)
         else:
-            _verify(ezdxf.readfile(temporary), edges, openings, None, candidate["measurements"])
+            _verify(ezdxf.readfile(temporary), edges, openings, None, candidate["measurements"],
+                    allow_manual=existing is not None)
         if os.name == "nt":
             temporary.rename(destination)
         else:
@@ -161,7 +164,8 @@ def _attach_references(entity, references: tuple[str, ...]) -> None:
 
 
 def _add_dimensions(drawing, candidate: dict) -> None:
-    drawing.layers.new("SV_DIMENSION", dxfattribs={"color": 7})
+    if "SV_DIMENSION" not in drawing.layers:
+        drawing.layers.new("SV_DIMENSION", dxfattribs={"color": 7})
     points = candidate["points"]
     limits = [min(xy[index] for xy in points.values()) for index in (0, 1)]
     offsets = [150, 150]
@@ -181,7 +185,7 @@ def _add_dimensions(drawing, candidate: dict) -> None:
 
 
 def _verify(drawing, edges: list[Edge], openings: list[OpeningOutline], label: str | None,
-            readings=()) -> None:
+            readings=(), *, allow_manual=False) -> None:
     if drawing.dxfversion != "AC1032" or drawing.units != 4:
         raise ExportError("Saved DXF version or millimetre units differ from the candidate")
     auditor = drawing.audit()
@@ -194,6 +198,10 @@ def _verify(drawing, edges: list[Edge], openings: list[OpeningOutline], label: s
     dimensions = {row["id"]: row for row in readings}
     for entity in drawing.modelspace():
         kind, layer = entity.dxftype(), entity.dxf.layer
+        if allow_manual and not entity.has_xdata(APP_ID):
+            if layer.upper().startswith("SV_PREVIEW"):
+                raise ExportError("Unexpected preview entity in a managed drawing")
+            continue
         if kind == "LINE" and layer == (WALL_LAYER if label else "SV_WALL"):
             start, end = entity.dxf.start, entity.dxf.end
             if start.z or end.z:
