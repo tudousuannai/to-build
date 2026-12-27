@@ -49,21 +49,51 @@
           saved (cdr saved) actual (cdr actual)))
   same)
 
-(defun svt15:bind (payload / inner outer refs)
+(defun svt15:layout-entities (groups / path stream group handle entity data originals valid line)
+  (setq valid (and svt12:installed groups (/= (getvar "LISPSYS") 0))
+        path (vl-filename-mktemp "survey-check-" *sv-job-root* ".tsv"))
+  (if (and valid (setq stream (open path "w" "utf8")))
+    (progn
+      (foreach group groups
+        (setq handle (car group) entity (handent handle) data (if entity (entget entity)))
+        (if (and data (equal (cdr (assoc 410 data)) "Model"))
+          (progn
+            (svt12:write-entity entity stream)
+            (setq originals (cons data originals)))
+          (setq valid nil)))
+      (close stream)
+      (setq stream (open path "r" "utf8"))
+      (foreach group groups
+        (foreach line (cdr group)
+          (if (not (equal line (read-line stream))) (setq valid nil))))
+      (if (read-line stream) (setq valid nil))
+      (close stream)
+      (vl-file-delete path)
+      (if valid (reverse originals)))))
+
+(defun svt15:bind (payload / inner outer refs originals layout)
+  (setq layout (equal (car payload) "layout"))
   (if (and (= (length payload) 8)
+           (if layout
+             (and (setq originals (svt15:layout-entities (cadr payload)))
+                  (setq refs (mapcar '(lambda (point)
+                    (list (car point) (atof (cadr point)) (atof (caddr point)) 0.0)) (nth 2 payload))))
+             (and
            (setq inner (svt15:boundary (car payload)))
            (setq outer (svt15:boundary (cadr payload)))
            (svt11:inside (car inner) (car outer))
            (setq refs (mapcar 'cons '("P1" "P2" "P3" "P4" "P5" "P6" "P7" "P8")
                               (append (car inner) (car outer))))
-           (svt15:same-sketch (nth 2 payload) refs))
+           (svt15:same-sketch (nth 2 payload) refs)
+           (setq originals (append (cadr inner) (cadr outer))))))
     (progn
       (setq svt11:refs refs svt11:drawing (svt15:drawing)
-            svt11:originals (append (cadr inner) (cadr outer))
-            svt11:inner-count (length (cadr inner))
+            svt11:originals originals
+            svt11:inner-count (if (not layout) (length (cadr inner)))
             svt11:measurements (nth 3 payload) svt13:history (nth 4 payload)
             svt15:config (nth 5 payload) svt15:confirmation (nth 6 payload)
-            svt15:datum (nth 7 payload) svt11:job nil)
+            svt15:datum (if (not layout) (nth 7 payload))
+            svt15:layout (if layout (nth 7 payload)) svt11:job nil)
       (redraw)
       (princ (strcat "\nRestored " (itoa (length svt11:measurements)) " saved measurements."))
       (if svt15:confirmation

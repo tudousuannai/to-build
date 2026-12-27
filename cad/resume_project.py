@@ -9,6 +9,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from cad.confirm_review import _entity_map
+from survey_solver.cad_topology_bridge import _capture_identity, _read_selection
 from survey_solver.project_state import confirmed_candidate, load
 
 
@@ -21,12 +22,12 @@ def _number(value) -> str:
     return format(Decimal(str(value)), "f")
 
 
-def _measurement(row: dict, status: str, previous: str | None = None) -> list:
+def _measurement(row: dict, status: str, previous: str | None = None, points=POINTS) -> list:
     axis, first, last = (row[key] for key in ("axis", "from", "to"))
     kind = row.get("kind", "clear")
     confidence = row.get("confidence", "normal")
-    if (axis not in ("x", "y") or first not in POINTS or last not in POINTS or first == last
-            or kind not in ("clear", "span", "thickness", "offset")
+    if (axis not in ("x", "y") or first not in points or last not in points or first == last
+            or kind not in ("clear", "span", "thickness", "offset", "opening_width", "opening_depth")
             or confidence not in ("normal", "high", "low", "locked")
             or status not in ("active", "disable", "delete")):
         raise ValueError("Invalid CAD measurement")
@@ -50,12 +51,31 @@ def build_resume(state: dict, drawing: Path) -> str:
     if not state.get("sketch_ref") or drawing.resolve() != Path(state["sketch_ref"]).resolve():
         raise ValueError("Source drawing does not match the saved project")
     project = state["revisions"][state["current_revision"]]
-    if project.get("units") != "mm" or not project.get("rectangle"):
-        raise ValueError("Only millimetre rectangle sessions can be resumed")
+    if project.get("units") != "mm":
+        raise ValueError("Expected millimetre units")
     handles = _entity_map(project)
-    if set(handles) != {"inner", "outer"} or handles != state["entity_map"]:
-        raise ValueError("Saved rectangle entity handles are missing or inconsistent")
-    points = [[name, *map(_number, project["sketch"][name])] for name in POINTS]
+    if handles != state["entity_map"]:
+        raise ValueError("Saved entity handles are inconsistent")
+    layout = "layout" in project
+    if layout:
+        capture = handles.get("source_capture", "").splitlines()
+        if not capture or _capture_identity(capture) != handles.get("source_capture_sha256"):
+            raise ValueError("Missing or inconsistent original CAD capture")
+        _read_selection(capture)
+        groups = []
+        for line in capture[1:]:
+            if line.startswith("ENTITY\t"):
+                groups.append([line.split("\t")[1]])
+            groups[-1].append(line)
+        names = tuple(project["sketch"])
+        metadata = {key: project[key] for key in ("datum", "layout", "cad_topology")}
+        binding = ["layout", groups]
+    else:
+        if not project.get("rectangle") or set(handles) != {"inner", "outer"}:
+            raise ValueError("Saved rectangle entity handles are missing or inconsistent")
+        names = POINTS
+        binding = [handles["inner"], handles["outer"]]
+    points = [[name, *map(_number, project["sketch"][name])] for name in names]
     if any(len(point) != 3 for point in points):
         raise ValueError("Saved sketch must use planar coordinates")
     active = project["measurements"]
@@ -84,17 +104,20 @@ def build_resume(state: dict, drawing: Path) -> str:
         else:
             prior_confidence.pop(identifier, None)
         history.append([int(identifier[1:]), operation,
-                        _measurement(before, entry["before_status"], prior),
-                        _measurement(after, entry["after_status"], prior_confidence.get(identifier))])
-    rows = [_measurement(row, statuses.get(row["id"], "active"), prior_confidence.get(row["id"]))
+                        _measurement(before, entry["before_status"], prior, names),
+                        _measurement(after, entry["after_status"], prior_confidence.get(identifier), names)])
+    rows = [_measurement(row, statuses.get(row["id"], "active"), prior_confidence.get(row["id"]), names)
             for row in records]
     config = json.dumps(project.get("config", {}), ensure_ascii=True, allow_nan=False, separators=(",", ":"))
     confirmation = state["confirmation"] if confirmed_candidate(state) is not None else None
     datum = project["datum"]
+    if layout:
+        extra = json.dumps(metadata, ensure_ascii=True, allow_nan=False, separators=(",", ":"))[1:-1]
+        return _literal([*binding, points, rows, history, config, confirmation, extra]) + "\n"
     if datum.get("point") != "P1":
         raise ValueError("CAD rectangle sessions require P1 as the datum")
     coordinates = [_number(datum[axis]) for axis in ("x", "y")]
-    return _literal([handles["inner"], handles["outer"], points, rows, history, config, confirmation, coordinates]) + "\n"
+    return _literal([*binding, points, rows, history, config, confirmation, coordinates]) + "\n"
 
 
 def main() -> int:

@@ -158,6 +158,8 @@ def main() -> int:
             else:
                 project = confirmed_rectangle(report, *args.confirm_rectangle, readings)
             project["cad_topology"]["source_capture_sha256"] = _capture_identity(selection)
+            if args.confirm_layout:
+                project["cad_topology"]["source_capture"] = "\n".join(selection)
             _publish(args.job / "project.json", json.dumps(project, allow_nan=False) + "\n", "utf-8")
         except (OSError, ValueError) as error:
             parser.error(str(error))

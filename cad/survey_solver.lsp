@@ -127,7 +127,7 @@
            svt11:inner-count (length (cadr inner))
            svt11:drawing (list (getvar "DWGPREFIX") (getvar "DWGNAME"))
            svt11:measurements nil svt11:job nil svt13:history nil
-           svt15:config nil svt15:confirmation nil svt15:datum nil)
+           svt15:config nil svt15:confirmation nil svt15:datum nil svt15:layout nil)
      (redraw)
      (princ "\nRectangle created in memory. P1 is the inner lower-left datum. Use SVM to record field measurements.")))
   (princ))
@@ -212,9 +212,13 @@
             index 0)
       (write-line "{\"units\":\"mm\"," stream)
       (if svt15:config (write-line (strcat "\"config\":" svt15:config ",") stream))
+      (if svt15:layout
+        (write-line (strcat svt15:layout ",") stream)
+        (progn
       (write-line (strcat "\"datum\":{\"point\":\"P1\",\"x\":" (car datum)
                           ",\"y\":" (cadr datum) "},") stream)
       (write-line "\"rectangle\":{\"inner\":[\"P1\",\"P2\",\"P3\",\"P4\"],\"outer\":[\"P5\",\"P6\",\"P7\",\"P8\"],\"walls\":[\"W1\",\"W2\",\"W3\",\"W4\"]}," stream)
+        ))
       (write-line "\"measurements\":[" stream)
       (foreach row svt11:measurements
         (setq index (1+ index))
