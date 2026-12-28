@@ -40,6 +40,8 @@ def review(folder, config):
             cv2.fillPoly(plane, [np.rint(points*scale).astype(np.int32)], 1)
         return plane.astype(bool)
     inside, bath, cabinet, exclude = map(paint, ("inside","bath","cabinet","exclude"))
+    if "kitchen" in config:
+        bath |= paint("kitchen")
     valid = inside & ~(wall | cabinet | exclude)
     masks = dict(floor=valid & ~bath, bath=valid & bath,
                  cabinet=cabinet & ~wall & ~exclude, wall=wall, exclude=exclude & ~wall)
@@ -56,7 +58,7 @@ def review(folder, config):
     proof.thumbnail((970,970),Image.Resampling.LANCZOS)
     proof.save(out/"small.png")
     report=dict(status="diagnostic",plot_box=box,wall_source="HATCH",
-                manual=["inside","bath","cabinet","exclude"],
+                manual=[k for k in ("inside","bath","kitchen","cabinet","exclude") if k in config],
                 pixels={k:int(v.sum()) for k,v in masks.items()})
     (out/"report.json").write_text(json.dumps(report,indent=2),encoding="utf8")
     return out

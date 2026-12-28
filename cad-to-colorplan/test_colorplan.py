@@ -63,6 +63,26 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(self.execute()["status"],"failed")
         self.assertEqual(before,Path(r["output"]).read_bytes())
 
+    def test_kitchen_uses_bath_texture(self):
+        path = self.root/"boundary.png"
+        with Image.open(path) as im:
+            pixels = np.array(im)
+        pixels[30,62:92] = 255
+        Image.fromarray(pixels).save(path)
+        self.data["seeds"]["kitchen"] = [[70,45]]
+        r = self.execute(True)
+        self.assertEqual(r["status"], "success", r)
+        with Image.open(Path(r["debug"])/"preview.png") as im:
+            self.assertEqual(im.getpixel((70,45)), (80,80,80))
+            self.assertEqual(im.getpixel((70,22)), (80,80,80))
+            self.assertEqual(im.getpixel((40,22)), (140,140,140))
+
+    def test_open_kitchen_requires_boundary(self):
+        self.data["seeds"]["kitchen"] = [[40,22]]
+        r = self.execute()
+        self.assertEqual(r["status"], "partial")
+        self.assertIn("厨卫", r["warnings"][0])
+
     def test_alignment(self):
         self.data["layers"]["wall"]["mapping"]["origin"] = [1,60]
         self.assertIn("坐标",self.execute()["error"])

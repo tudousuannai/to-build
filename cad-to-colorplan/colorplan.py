@@ -58,15 +58,17 @@ def render(job, debug=None):
     _, labels = cv2.connectedComponents((~barrier).astype("uint8"), connectivity=4)
     outside = set(np.r_[labels[0], labels[-1], labels[:, 0], labels[:, -1], 0])
     owners, warnings = {}, []
-    for kind in ("floor", "bath"):
-        for x, y in data["seeds"][kind]:
+    seeds = data["seeds"]
+    for kind, points in (("floor", seeds["floor"]), ("bath", seeds["bath"]),
+                         ("kitchen", seeds.get("kitchen", []))):
+        for x, y in points:
             if not (0 <= x < w and 0 <= y < h) or labels[y,x] in outside or exclude[y,x] or cabinet[y,x]:
                 warnings.append(f"{kind} 点位无效或连通外部 ({x},{y})")
                 continue
-            owners.setdefault(labels[y,x], set()).add(kind)
+            owners.setdefault(labels[y,x], set()).add("bath" if kind == "kitchen" else kind)
     for region, kinds in owners.items():
         if len(kinds) > 1:
-            warnings.append(f"区域 {region} 卫生间与普通地面连通，已跳过")
+            warnings.append(f"区域 {region} 厨卫与普通地面连通，已跳过")
     # Restore virtual separators to the nearest region without crossing real walls.
     virtual = boundary & ~wall
     if virtual.any():

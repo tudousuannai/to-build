@@ -19,7 +19,7 @@ Windows，Python 3.12.10，依赖见 requirements.txt。标准 Python 环境下�
 
 示例见 test_colorplan.fixture。source 只提供 DWG 文件名，程序不打开原件。各层 mapping 必须与总 mapping 一致，含 window（毫米范围 xmin ymin xmax ymax）、size（宽高像素）、origin（左上像素对应 CAD 坐标）、axes（right-down）、pixel_mm（毫米/像素）。仅比较声明和实际尺寸，无法发现错误声明下的图内偏移。
 
-lines 为不透明白底线稿。wall、cabinet、exclude（家具和非地面）、boundary（虚拟分界）为黑底白前景二值 PNG。元素轮廓由输入提供。seeds.floor 和 seeds.bath 为左上原点像素点数组，每个需填充的连通域至少一点。未标记区域留白，尚不能判断漏标。close_px 默认关闭，仅在内部闭合屏障。虚拟分界像素按邻近区域归属回填。纹理按统一左上角和 pixel_mm 裁切。style 内两类纹理、墙柜色、阴影偏移和模糊（输入像素）、透明度、颜色及输出 margin（每侧像素）由调用方提供。long_edge 默认 4000，quality 默认 95。
+lines 为不透明白底线稿。wall、cabinet、exclude（家具和非地面）、boundary（虚拟分界）为黑底白前景二值 PNG。元素轮廓由输入提供。seeds.floor、seeds.bath 和可选的 seeds.kitchen 为左上原点像素点数组，每个需填充的连通域至少一点。厨房与卫生间共用 style.bath 和 bath.png，开放式厨房需标明与普通地面的分界。审查标记也支持可选 kitchen 多边形。未标记区域留白，尚不能判断漏标。close_px 默认关闭，仅在内部闭合屏障。虚拟分界像素按邻近区域归属回填。纹理按统一左上角和 pixel_mm 裁切。style 内两类纹理、墙柜色、阴影偏移和模糊（输入像素）、透明度、颜色及输出 margin（每侧像素）由调用方提供。long_edge 默认 4000，quality 默认 95。
 
 退出 0 表示输入处理成功，2 表示局部跳过，1 表示失败。JPG 发布到任务目录，重名拒绝。--debug 新建独立目录保留输入图、分类遮罩、无损预览和 JSON 报告。
 
