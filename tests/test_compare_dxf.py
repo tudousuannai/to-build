@@ -39,3 +39,35 @@ class ComparisonTests(unittest.TestCase):
             with self.subTest(length=len(data)), self.assertRaises(ValueError):
                 self.second.write_bytes(data.encode())
                 compare(self.first, self.second)
+
+    def test_ordered_sections_cover_metadata_and_repeated_binary_tags(self):
+        for section, body, altered in (
+            ("HEADER", "9\n$INSUNITS\n70\n4\n", "9\n$INSUNITS\n70\n1\n"),
+            ("CLASSES", "0\nCLASS\n1\nsecret\n", "0\nCLASS\n1\nother\n"),
+            ("ACDSDATA", "70\n1\n0\nACDSRECORD\n310\nAA\n310\nBB\n",
+             "70\n1\n0\nACDSRECORD\n310\nCC\n310\nBB\n"),
+            ("ACDSDATA", "70\n1\n", "70\n2\n"),
+        ):
+            with self.subTest(section=section):
+                prefix = f"0\nSECTION\n2\n{section}\n"
+                suffix = "0\nENDSEC\n" + self.data
+                self.first.write_bytes((prefix + body + suffix).encode())
+                self.second.write_bytes((prefix + altered + suffix).encode())
+                report = compare(self.first, self.second)
+                self.assertEqual(report["differences"], {section + "/SECTION": {"changed": 1}})
+                self.assertFalse(report["excluded_sections"]["before"])
+                self.assertNotIn("secret", str(report))
+                self.assertEqual(report["before"], 3)
+
+    def test_empty_section_presence_and_unknown_section(self):
+        extra = "0\nSECTION\n2\nCLASSES\n0\nENDSEC\n0\nSECTION\n2\nUNKNOWN\n0\nENDSEC\n"
+        self.second.write_bytes((extra + self.data).encode())
+        report = compare(self.first, self.second)
+        self.assertEqual(report["differences"], {"CLASSES/SECTION": {"added": 1}})
+        self.assertEqual(report["excluded_sections"]["after"], ["UNKNOWN"])
+
+    def test_extra_tags_on_section_or_file_terminator_are_invalid(self):
+        for marker in ("ENDSEC", "EOF"):
+            with self.subTest(marker=marker), self.assertRaises(ValueError):
+                self.second.write_bytes(self.data.replace(marker, marker + "\n310\nAA").encode())
+                compare(self.first, self.second)
