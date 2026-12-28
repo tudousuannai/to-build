@@ -94,20 +94,36 @@ def render(job, debug=None):
         texture = texture.resize((w,h), Image.Resampling.LANCZOS, box=(0,0,w/scale,h/scale))
         canvas.paste(texture, mask=Image.fromarray(mask))
     check(covered, "无可用地面 " + " ".join(warnings))
+    result = composite(canvas, lines, masks, style)
+    if debug:
+        result.save(debug / "preview.png")
+    return result, warnings, data
+
+
+def composite(canvas, lines, masks, style):
+    """Compose registered surfaces. Callers supply any necessary shadow margins."""
+    w,h = canvas.size
+    wall, exclude = masks["wall"], masks["exclude"]
     shadow = style["shadow"]
     check(0 <= shadow["opacity"] <= 1 and shadow["blur"] >= 0, "阴影参数无效")
     alpha = Image.new("L", (w,h))
-    alpha.paste(Image.fromarray(wall).convert("L"), tuple(shadow["offset"]))
+    dx, dy = shadow["offset"]
+    if shadow.get("continuous", False):
+        # Sweep the silhouette along the measured projection direction.
+        kernel = np.zeros((abs(dy)+1, abs(dx)+1), np.uint8)
+        anchor = (max(dx,0), max(dy,0))
+        cv2.line(kernel, anchor, (max(-dx,0), max(-dy,0)), 1)
+        projected = cv2.dilate(wall.astype(np.uint8), kernel, anchor=anchor)
+        alpha = Image.fromarray(projected*255)
+    else:
+        alpha.paste(Image.fromarray(wall).convert("L"), (dx,dy))
     alpha = alpha.filter(ImageFilter.GaussianBlur(shadow["blur"])).point(
         lambda p: p * shadow["opacity"])
     alpha.paste(0, (0,0,w,h), Image.fromarray(exclude))
     canvas.paste(shadow["color"], (0,0,w,h), alpha)
     for name in ("wall", "cabinet"):
         canvas.paste(style[name], (0,0,w,h), Image.fromarray(masks[name]))
-    result = ImageChops.multiply(canvas, lines)
-    if debug:
-        result.save(debug / "preview.png")
-    return result, warnings, data
+    return ImageChops.multiply(canvas, lines)
 
 
 def run(job, debug=False):

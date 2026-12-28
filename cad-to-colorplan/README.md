@@ -64,3 +64,9 @@ hd.scr 使用 PublishToWeb PNG.pc3 的 5K 画幅，按层开关、固定窗口�
     python -m unittest test_colorplan test_review_masks
 
 仅在已确认窗口内全部可见 HATCH 为墙体时使用。输入同窗口白底 plan.png 和 wall.png（仅墙体填充）。检查尺寸及每个填充像素在完整线稿中是否存在，不能识别缺失的墙或错误分类。标记 JSON 示例见 test_review_masks.py，viewport 为线稿去白边后的参考宽高，inside、bath、cabinet、exclude 均为多边形列表，每个多边形按 x,y 交替排列。swatches 仅作分类检查。输出独立目录，保留二值遮罩和诊断图，不替代正式渲染。未经确认的样本标记和导出脚本保留在 local/。
+
+### 复核遮罩后试渲染
+
+    python proof.py local/example/review-xxx local/example/style.json
+
+复用 review_masks.py 的输出及上一级 plan.png。配置沿用 wall、cabinet、shadow、floor.file、bath.file。两个素材必须按线稿裁切尺寸预先配准，试渲染不拉伸。shadow.continuous 为 true 时沿 offset 的方向连续生成墙影，留出投影边距后合成。每次新建目录，报告固定为 partial，标明使用了人工区域。此入口供案例复核，原始纹理及取样坐标仅在本地保留。

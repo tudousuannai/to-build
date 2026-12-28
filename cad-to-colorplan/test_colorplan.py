@@ -83,6 +83,16 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(r["status"], "partial")
         self.assertIn("厨卫", r["warnings"][0])
 
+    def test_swept_shadow(self):
+        self.data["style"]["shadow"].update(continuous=True,offset=[15,0])
+        r = self.execute(True)
+        self.assertEqual(r["status"], "success", r)
+        with Image.open(Path(r["debug"])/"preview.png") as im:
+            self.assertEqual(im.getpixel((96,30)), (127,127,127))
+            self.assertEqual(im.getpixel((35,35)), (135,135,135))
+            self.assertEqual(im.getpixel((40,35)), (255,255,255))
+            self.assertEqual(im.getpixel((15,20)), (0,0,0))
+
     def test_alignment(self):
         self.data["layers"]["wall"]["mapping"]["origin"] = [1,60]
         self.assertIn("坐标",self.execute()["error"])
