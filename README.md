@@ -9,6 +9,17 @@ python -m survey_solver examples/rectangle.json
 python -m unittest discover -s tests -v
 ~~~
 
+## Windows 本地试用
+
+双击 Start.cmd，按数字后回车。首次试用可选 2 查看带洞口的阶梯房。运行环境为 Python 3.10+ 和 ezdxf 1.4.3。本机试用目录复用相邻 survey-solver 的运行环境。其他电脑可在项目根目录执行 py -m venv .venv 再执行 .venv\Scripts\python.exe -m pip install -r requirements-dxf.txt 安装依赖。
+
+1. 矩形房间按毫米依次输入东西净宽、南北净深、南墙厚、东墙厚、北墙厚、西墙厚。西南内角为原点，东为 X 正向，北为 Y 正向。
+2. 阶梯房演示使用合成数据。
+3. 导入现有量房 JSON，结构参考 examples。此入口使用量房输入文件，AutoCAD 原图采集另见 cad/README.md。
+4. 继续复核时选择原目录中的 review.json。保留原目录和 input.json，重新打开会生成新的预览。
+
+每次新建均写入 jobs 下的独立目录。对照控制台实测值与候选值，在 CAD 中打开 preview.dxf 核对。回车暂停，输入 YES 并回车确认。delivery 中的 drawing.dxf 为可编辑独立图纸，project.json 保存确认与历史，report.json 记录候选和调整。出图后需要修订时请另存修改后的量房 JSON，再选 3 新建。此入口以输入副本作为项目来源，输出独立 DXF，不会写回原 DWG。
+
 ## T01 输入契约
 
 | 字段 | 内容 |
