@@ -1,0 +1,12 @@
+(setvar "FILEDIA" 0)
+(setvar "BACKGROUNDPLOT" 0)
+(setvar "OSMODE" 0)
+(setvar "CLAYER" "0")
+(defun emit (file layers) (command "_.-LAYER" "_OFF" "WALL,CABINET,EXCLUDE,DETAIL,BOUNDARY" "_ON" layers "") (command "_.-PLOT" "_Y" "" "PublishToWeb PNG.pc3" (strcat "5K (5120.00 x 2880.00 " (chr 20687) (chr 32032) ")") "_L" "_N" "_W" '(-5 -5) '(165 105) "_F" "_C" "_N" "." "_N" "_A" file "_N" "_Y"))
+(emit "lines.png" "WALL,CABINET,EXCLUDE,DETAIL")
+(emit "wall.png" "WALL")
+(emit "cabinet.png" "CABINET")
+(emit "exclude.png" "EXCLUDE")
+(emit "boundary.png" "BOUNDARY")
+_.QUIT
+_N

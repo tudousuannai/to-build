@@ -17,13 +17,22 @@ def read_exports(folder):
     planes = {}
     reference = None
     for name in ("lines", "wall", "cabinet", "exclude", "boundary"):
-        rgb = np.asarray(load_png(folder / (name + ".png")))
-        check((rgb[0,0] < 100).all(), "测试要求深色背景")
-        ink = (rgb > 200).all(2).astype("uint8")
+        image = load_png(folder / (name + ".png")).convert("L")
+        if folder.name.startswith("hd-"):
+            check(image.size == (5120,2880), f"{name} 非 5K 画幅")
+        white = image.getpixel((0,0)) == 255
+        if reference is None:
+            white_background = white
+        check(white == white_background, "导出背景不一致")
+        pixels = np.asarray(image)
+        ink = (pixels < 128 if white else pixels > 200).astype("uint8")
         _, ids, stats, _ = cv2.connectedComponentsWithStats(ink)
-        marks = [i for i, (x,y,w,h,n) in enumerate(stats) if i and w == h and 7 <= w <= 15]
+        side = image.height * 2 / 110
+        marks = [i for i, (x,y,w,h,n) in enumerate(stats)
+                 if i and abs(w-h) <= 1 and abs(w-side) <= 2]
         check(len(marks) == 2, f"{name} 定位框异常")
-        registration = np.isin(ids, marks)
+        registration = (ids == marks[0]) | (ids == marks[1])
+        del ids
         if reference is None:
             reference = registration
             yy, xx = np.where(reference)
@@ -38,15 +47,18 @@ def read_exports(folder):
     return planes
 
 
-def prepare(folder):
+def prepare(folder, compare=None):
     planes = read_exports(folder)
     changes = {}
-    if folder.name.startswith("repeat-"):
-        original = read_exports(folder.parent)
+    if compare is not None or folder.name.startswith("repeat-"):
+        original = read_exports(compare or folder.parent)
         for key, plane in planes.items():
             check(original[key].shape == plane.shape, f"{key} 副本范围变化")
             changes[key] = int(np.count_nonzero(original[key] != plane))
     h, w = planes["lines"].shape
+    if folder.name.startswith("hd-"):
+        check(w >= 4000, "定位框内原生采样不足")
+        check(not any(changes.values()), f"重复出图不一致 {changes}")
     # One synthetic drawing unit represents 100 mm.
     pitch = 16000 / (w-1)
     def point(x,y):
@@ -94,6 +106,7 @@ def prepare(folder):
         for x in range(point(98,68)[0], point(106,68)[0]):
             pixel = (x,point(98,68)[1])
             check(floor.getpixel(pixel) or bath.getpixel(pixel), "门洞白缝")
+    report["native_crop"] = [w,h]
     report["changed_pixels"] = changes
     return report
 
@@ -101,4 +114,6 @@ def prepare(folder):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("folder",type=Path)
-    print(json.dumps(prepare(parser.parse_args().folder)))
+    parser.add_argument("--compare", type=Path)
+    args = parser.parse_args()
+    print(json.dumps(prepare(args.folder, args.compare)))
