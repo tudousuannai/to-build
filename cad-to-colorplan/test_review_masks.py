@@ -28,3 +28,24 @@ class ReviewTests(unittest.TestCase):
             plane.save(root/"wall.png")
             with self.assertRaisesRegex(ValueError,"错位"):
                 review(root,data)
+
+    def test_object_pass(self):
+        from PIL import ImageDraw
+        from review_masks import object_mask
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/"objects.png"
+            plane = Image.new("L",(80,40),255)
+            plane.save(path)
+            with self.assertRaisesRegex(ValueError,"为空"):
+                object_mask(path,plane,(0,0,80,40),1)
+            draw=ImageDraw.Draw(plane)
+            draw.rectangle((0,0,26,25),outline=0)
+            draw.rectangle((33,0,65,25),outline=0)
+            plane.putpixel((12,0),255)
+            plane.save(path)
+            mask=object_mask(path,plane,(0,0,80,40),1)
+            self.assertTrue(mask[12,12] and mask[12,42])
+            self.assertFalse(mask[12,29])
+            plane.putpixel((33,5),255)
+            with self.assertRaisesRegex(ValueError,"错位"):
+                object_mask(path,plane,(0,0,80,40),1)

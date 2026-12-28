@@ -9,6 +9,29 @@ import numpy as np
 from PIL import Image, ImageChops, ImageOps
 
 
+def object_mask(path, plot, box, radius):
+    """Fill enclosed objects on one explicitly selected CAD export."""
+    with Image.open(path, formats=["PNG"]) as src:
+        if src.size != plot.size or src.mode not in ("L", "RGB"):
+            raise ValueError(f"{path.name} 尺寸或格式不一致")
+        ink = np.asarray(src.convert("L")) < 255
+    if not ink.any():
+        raise ValueError(f"{path.name} 辅助图为空")
+    if np.any(ink & (np.asarray(plot) == 255)):
+        raise ValueError(f"{path.name} 与原始线稿错位")
+    x,y,r,b = box
+    # A white frame guarantees an exterior seed even at a tight crop.
+    plane = np.pad(ink[y:b,x:r].astype(np.uint8),radius+1)
+    if radius:
+        plane = cv2.morphologyEx(plane, cv2.MORPH_CLOSE,
+                                 np.ones((2*radius+1,)*2,np.uint8))
+    cv2.floodFill(plane, None, (0,0), 2, flags=4)
+    if not (plane == 0).any():
+        raise ValueError(f"{path.name} 未找到闭合区域")
+    trim = radius+1
+    return plane[trim:-trim,trim:-trim] != 2
+
+
 def review(folder, config):
     with Image.open(folder/"plan.png") as src, Image.open(folder/"wall.png") as aux:
         if src.size != aux.size:
@@ -42,6 +65,18 @@ def review(folder, config):
     inside, bath, cabinet, exclude = map(paint, ("inside","bath","cabinet","exclude"))
     if "kitchen" in config:
         bath |= paint("kitchen")
+    passes = config.get("object_passes", {})
+    radius = config.get("object_close_radius", 0)
+    if not isinstance(radius, int) or not 0 <= radius <= 4:
+        raise ValueError("对象闭合半径需为 0 至 4 像素")
+    targets = {"cabinet": cabinet, "exclude": exclude}
+    counts = {}
+    for kind, filename in passes.items():
+        if kind not in targets:
+            raise ValueError(f"未知对象类型 {kind}")
+        extracted = object_mask(folder/filename, plot, box, radius)
+        counts[kind] = int(extracted.sum())
+        targets[kind] |= extracted
     valid = inside & ~(wall | cabinet | exclude)
     masks = dict(floor=valid & ~bath, bath=valid & bath,
                  cabinet=cabinet & ~wall & ~exclude, wall=wall, exclude=exclude & ~wall)
@@ -58,7 +93,8 @@ def review(folder, config):
     proof.thumbnail((970,970),Image.Resampling.LANCZOS)
     proof.save(out/"small.png")
     report=dict(status="diagnostic",plot_box=box,wall_source="HATCH",
-                manual=[k for k in ("inside","bath","kitchen","cabinet","exclude") if k in config],
+                manual=[k for k in ("inside","bath","kitchen","cabinet","exclude") if config.get(k)],
+                extracted_pixels=counts,
                 pixels={k:int(v.sum()) for k,v in masks.items()})
     (out/"report.json").write_text(json.dumps(report,indent=2),encoding="utf8")
     return out
