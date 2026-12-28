@@ -57,3 +57,10 @@ AutoCAD 2024 实测原件哈希未变。五图各 942×534，定位框一致。�
 hd.scr 使用 PublishToWeb PNG.pc3 的 5K 画幅，按层开关、固定窗口、居中打印。脚本内两个 chr 拼出中文驱动单位“像素”。未使用公司打印样式或线宽。核验程序检查五张 5120×2880 图片、定位框、裁后宽度及跨轮二值轮廓，尺寸不足或对比不一致即停止。
 
 两轮定位框内均为 4190×2620，五层二值图差异均为 0。另以 Pillow 对比整幅 RGB 也完全一致。原件 SHA-256 未变。合成测试 JPG 为 4000×2561（含每侧 80 px 留白）。旧 PNGOUT 路线仍可复现低分辨率差异。两次重开副本的对比与建图当次对比重开副本条件不同，不能据此认定偏移根因已排除。
+
+### 实图分区检查
+
+    python review_masks.py local/example local/example/marks.json
+    python -m unittest test_colorplan test_review_masks
+
+仅在已确认窗口内全部可见 HATCH 为墙体时使用。输入同窗口白底 plan.png 和 wall.png（仅墙体填充）。检查尺寸及每个填充像素在完整线稿中是否存在，不能识别缺失的墙或错误分类。标记 JSON 示例见 test_review_masks.py，viewport 为线稿去白边后的参考宽高，inside、bath、cabinet、exclude 均为多边形列表，每个多边形按 x,y 交替排列。swatches 仅作分类检查。输出独立目录，保留二值遮罩和诊断图，不替代正式渲染。未经确认的样本标记和导出脚本保留在 local/。
