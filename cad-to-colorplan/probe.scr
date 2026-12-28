@@ -1,0 +1,13 @@
+(princ (strcat "COLORPLAN-" (getvar "ACADVER")))
+_.RECTANG
+0,0
+100,60
+_.ZOOM
+_E
+_.PNGOUT
+probe.png
+_ALL
+
+_.QUIT
+_N
+

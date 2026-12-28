@@ -1,0 +1,34 @@
+# CAD-to-ColorPlan 像素原型
+
+基于 to-build 1f0d95b 的 docs/CAD-to-ColorPlan-SPEC.md 和 #93 最新批次。仅用于本地验证。真实图纸、配置、素材、输出放在已忽略的 local/ 内，不提交。
+
+## 运行
+
+Windows，Python 3.12.10，依赖见 requirements.txt。标准 Python 环境下在本目录运行以下命令。示例请使用新目录，测试灰度渐变仅检查坐标。
+
+    python -m pip install -r requirements.txt
+    python -m unittest -v test_colorplan
+    python -c "import json,pathlib,test_colorplan as t; p=pathlib.Path('local/demo'); p.mkdir(parents=True); (p/'job.json').write_text(json.dumps(t.fixture(p)),encoding='utf8')"
+    python colorplan.py local/demo/job.json --debug
+
+本机内嵌 Python 的 ._pth 禁用了当前目录，实际测试命令如下。
+
+    ../../.floorplan-tools/python/python.exe -c "import sys;sys.path.insert(0,'.');import unittest;unittest.main(module='test_colorplan',verbosity=2)"
+
+## #94–99 最小接口
+
+示例见 test_colorplan.fixture。source 只提供 DWG 文件名，程序不打开原件。各层 mapping 必须与总 mapping 一致，含 window（毫米范围 xmin ymin xmax ymax）、size（宽高像素）、origin（左上像素对应 CAD 坐标）、axes（right-down）、pixel_mm（毫米/像素）。仅比较声明和实际尺寸，无法发现错误声明下的图内偏移。
+
+lines 为不透明白底线稿。wall、cabinet、exclude（家具和非地面）、boundary（虚拟分界）为黑底白前景二值 PNG。元素轮廓由输入提供。seeds.floor 和 seeds.bath 为左上原点像素点数组，每个需填充的连通域至少一点。未标记区域留白，尚不能判断漏标。close_px 默认关闭，仅在内部闭合屏障。虚拟边界像素当前留白，需实图检查。纹理按统一左上角和 pixel_mm 裁切。style 内两类纹理、墙柜色、阴影偏移和模糊（输入像素）、透明度、颜色及输出 margin（每侧像素）由调用方提供。long_edge 默认 4000，quality 默认 95。
+
+退出 0 表示输入处理成功，2 表示局部跳过，1 表示失败。JPG 发布到任务目录，重名拒绝。--debug 新建独立目录保留输入图、分类遮罩、无损预览和 JSON 报告。
+
+## 2026-12-28 开发证据与待验项
+
+- #94/#95 默认配置初始化失败。在独立空目录放置 probe.scr 后执行以下命令。仅使用空白图，不指定用户 DWG。
+
+      & 'F:\AutoCAD 2024\accoreconsole.exe' /isolate ColorPlanProbe "$PWD\profile" /s "$PWD\probe.scr" *> isolated.log
+
+  合成矩形 PNGOUT 得 942×534 RGB，白线 2810 像素，背景 RGB(33,40,48)。仅证实原生出图可行。下一步验证固定窗口、白底打印样式、图层切换前后对齐和源文件保护。暂不增加矢量引擎。
+- 共享台账 S01 对应量房手稿，未确认配对人工彩平。桌面与下载目录未找到指定参考图。#131 图层、块和打印样式待授权样本核对。量房本地 main 99ca235 的 survey_solver/cad_bridge.py 为求解预览任务接口，未移植。#83/#84/#127 选区及保护接口、使用许可仍待核验。
+- #96 未确认视觉值。#97–99 合成测试覆盖对齐、连通冲突、外部点位、纹理不足、家具空隙、墙影、柜内线稿、尺寸与重名。未验证真实 DWG 到 JPG、独立五套样本、耗时、公司版本与离线部署。#102 界面等待 #101。

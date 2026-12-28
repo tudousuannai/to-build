@@ -1,0 +1,85 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+from colorplan import run
+
+
+def fixture(root):
+    mapping = dict(window=[0,0,100,60], size=[100,60], pixel_mm=1, origin=[0,60], axes="right-down")
+    layers = {}
+    wall = np.zeros((60,100), np.uint8)
+    wall[5:55,5:95] = 255
+    wall[8:52,8:92] = 0
+    wall[8:38,60:63] = 255
+    boundary = np.zeros_like(wall)
+    boundary[38:52,61] = 255
+    cabinet = np.zeros_like(wall)
+    cabinet[10:30,10:20] = 255
+    exclude = np.zeros_like(wall)
+    exclude[30:40,25:35] = exclude[30:40,40:50] = 255
+    lines = np.full_like(wall,255)
+    lines[20,10:20] = 0
+    for key, arr in dict(wall=wall, cabinet=cabinet, exclude=exclude,
+                         boundary=boundary, lines=lines).items():
+        Image.fromarray(arr).save(root/(key+".png"))
+        layers[key] = dict(file=key+".png", mapping=mapping.copy())
+    style = dict(wall="#484848", cabinet="#c08040",
+                 shadow=dict(offset=[3,3], opacity=0.5, blur=0, color="black"))
+    for key, n in (("floor",100),("bath",10)):
+        Image.fromarray(np.tile(np.arange(100,dtype=np.uint8)+n,(60,1))).save(root/(key+".png"))
+        style[key] = dict(file=key+".png", pixel_mm=1)
+    return dict(mapping=mapping, layers=layers, style=style, source="模拟.dwg", margin=20,
+                seeds=dict(floor=[[32,22]], bath=[[70,22]]))
+
+
+class Pipeline(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.data = fixture(self.root)
+
+    def execute(self, debug=False):
+        job = self.root/"job.json"
+        job.write_text(json.dumps(self.data),encoding="utf8")
+        return run(job,debug)
+
+    def test_output(self):
+        r = self.execute(True)
+        self.assertEqual(r["status"], "success", r)
+        with Image.open(r["output"]) as im:
+            self.assertEqual(im.size,(4000,2416))
+            im.verify()
+        with Image.open(Path(r["debug"])/"preview.png") as im:
+            for xy, expected in [((37,35),137), ((30,35),255), ((70,45),80),
+                                 ((58,45),158), ((15,20),0), ((15,15),192),
+                                 ((6,6),72), ((96,30),127), ((0,0),255)]:
+                self.assertEqual(im.getpixel(xy)[0], expected, xy)
+        before = Path(r["output"]).read_bytes()
+        self.assertEqual(self.execute()["status"],"failed")
+        self.assertEqual(before,Path(r["output"]).read_bytes())
+
+    def test_alignment(self):
+        self.data["layers"]["wall"]["mapping"]["origin"] = [1,60]
+        self.assertIn("坐标",self.execute()["error"])
+        self.assertFalse(list(self.root.glob("*.jpg")))
+
+    def test_conflict(self):
+        self.data["seeds"]["bath"] = [[33,22]]
+        self.assertEqual(self.execute()["status"],"failed")
+
+    def test_leak(self):
+        self.data["seeds"]["bath"] = [[1,1]]
+        self.assertEqual(self.execute()["status"],"partial")
+
+    def test_short_texture(self):
+        self.data["style"]["floor"]["pixel_mm"] = .5
+        self.assertIn("素材不足",self.execute()["error"])
+
+
+if __name__ == "__main__":
+    unittest.main()
