@@ -67,6 +67,14 @@ def render(job, debug=None):
     for region, kinds in owners.items():
         if len(kinds) > 1:
             warnings.append(f"区域 {region} 卫生间与普通地面连通，已跳过")
+    # Restore virtual separators to the nearest region without crossing real walls.
+    virtual = boundary & ~wall
+    if virtual.any():
+        _, nearest = cv2.distanceTransformWithLabels(
+            barrier.astype("uint8"), cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
+        lookup = np.zeros(int(nearest.max())+1, dtype=labels.dtype)
+        lookup[nearest[~barrier]] = labels[~barrier]
+        labels[virtual] = lookup[nearest[virtual]]
     canvas = Image.new("RGB", (w,h), "white")
     covered = False
     for kind in ("floor", "bath"):
@@ -134,4 +142,3 @@ if __name__ == "__main__":
     report = run(args.job, args.debug)
     print(json.dumps(report, ensure_ascii=False))
     raise SystemExit({"success":0, "partial":2, "failed":1}[report["status"]])
-

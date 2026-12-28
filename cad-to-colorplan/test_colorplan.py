@@ -76,6 +76,23 @@ class Pipeline(unittest.TestCase):
         self.data["seeds"]["bath"] = [[1,1]]
         self.assertEqual(self.execute()["status"],"partial")
 
+    def test_virtual_separator(self):
+        r = self.execute(True)
+        with Image.open(Path(r["debug"])/"preview.png") as im:
+            self.assertIn(im.getpixel((61,45))[0], (71,161))
+
+    def test_gap_repair_keeps_lines(self):
+        path = self.root/"wall.png"
+        with Image.open(path) as wall:
+            pixels = np.array(wall)
+        pixels[5:8,40] = 0
+        Image.fromarray(pixels).save(path)
+        self.data["close_px"] = 2
+        r = self.execute(True)
+        self.assertEqual(r["status"], "success", r)
+        with Image.open(Path(r["debug"])/"lines.png") as im:
+            self.assertEqual(im.getpixel((40,6)),(255,255,255))
+
     def test_short_texture(self):
         self.data["style"]["floor"]["pixel_mm"] = .5
         self.assertIn("素材不足",self.execute()["error"])

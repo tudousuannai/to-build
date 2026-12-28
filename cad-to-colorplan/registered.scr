@@ -1,0 +1,23 @@
+(setvar "OSMODE" 0)
+(defun box (layer x y a b) (command "_.-LAYER" "_M" layer "" "_.RECTANG" (list x y) (list a b)))
+(box "REG" 0 0 2 2)
+(box "REG" 158 98 160 100)
+(box "WALL" 10 10 150 90)
+(box "WALL" 13 13 147 87)
+(box "WALL" 100 13 103 60)
+(box "WALL" 100 77 103 87)
+(box "BOUNDARY" 101 59 102 78)
+(box "CABINET" 20 20 40 30)
+(box "EXCLUDE" 55 45 75 70)
+(box "EXCLUDE" 80 45 90 70)
+(box "DETAIL" 25 20 35 30)
+(command "_.ZOOM" "_W" '(-5 -5) '(165 105))
+(defun emit (file layers) (command "_.PNGOUT" file (ssget "_X" (list (cons 8 (strcat "REG," layers)))) ""))
+(emit "lines.png" "WALL,CABINET,EXCLUDE,DETAIL")
+(emit "wall.png" "WALL")
+(emit "cabinet.png" "CABINET")
+(emit "exclude.png" "EXCLUDE")
+(emit "boundary.png" "BOUNDARY")
+_.QUIT
+_N
+
