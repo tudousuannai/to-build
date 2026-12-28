@@ -1,0 +1,7 @@
+artifacts/
+bin/
+obj/
+*.bak
+*.dwl
+*.dwl2
+.vs/
