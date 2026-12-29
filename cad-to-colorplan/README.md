@@ -84,3 +84,7 @@ hd.scr 使用 PublishToWeb PNG.pc3 的 5K 画幅，按层开关、固定窗口�
 - [CAD Edit](https://github.com/xy425yi/claude-cad-skill/tree/main/skills/cad-edit) 的 scripts/core.py 提供控制台编排参考。仓库 MIT。排除 TrueView，沿用副本隔离及超时，不使用其关闭 SECURELOAD 的脚本。
 - [CAD Drawings](https://github.com/numikel/cad-drawings/tree/main/skills/cad-drawings) 的 scripts/cad.py、cadlib/qa.py 和 dxf.py 提供检查和版本比较参考。仓库 MIT。保留本机控制台工作流，不启用 COM 或写图操作。
 - [DXF Design Data](https://github.com/dewalt-1/dxf-design-data) 的 scripts/extract_dxf.py 提供结构化提取参考。检查时未找到根目录 LICENSE，未移植源码。按照住宅图纸使用毫米和中文标签，未引入工业柱网假设。
+
+### 双墙色与厨卫分区
+
+复核配置的 partition 多边形记录普通墙，按已确认墙线标注，须避开门窗洞口。wall 为已核对的实填墙，重叠时实填墙优先。两类墙的投影覆盖地面和柜体底色，线稿置顶。淋浴区纳入 bath，勿列入 exclude。颜色分别由 style 和审查 swatches 的 wall、partition 设置。图例分类仅用于彩平表现。

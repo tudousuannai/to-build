@@ -104,6 +104,8 @@ def composite(canvas, lines, masks, style):
     """Compose registered surfaces. Callers supply any necessary shadow margins."""
     w,h = canvas.size
     wall, exclude = masks["wall"], masks["exclude"]
+    if "partition" in masks:
+        wall = wall | masks["partition"]
     shadow = style["shadow"]
     check(0 <= shadow["opacity"] <= 1 and shadow["blur"] >= 0, "阴影参数无效")
     alpha = Image.new("L", (w,h))
@@ -120,9 +122,11 @@ def composite(canvas, lines, masks, style):
     alpha = alpha.filter(ImageFilter.GaussianBlur(shadow["blur"])).point(
         lambda p: p * shadow["opacity"])
     alpha.paste(0, (0,0,w,h), Image.fromarray(exclude))
+    canvas.paste(style["cabinet"], (0,0,w,h), Image.fromarray(masks["cabinet"]))
     canvas.paste(shadow["color"], (0,0,w,h), alpha)
-    for name in ("wall", "cabinet"):
-        canvas.paste(style[name], (0,0,w,h), Image.fromarray(masks[name]))
+    canvas.paste(style["wall"], (0,0,w,h), Image.fromarray(masks["wall"]))
+    if "partition" in masks and masks["partition"].any():
+        canvas.paste(style["partition"], (0,0,w,h), Image.fromarray(masks["partition"]))
     return ImageChops.multiply(canvas, lines)
 
 

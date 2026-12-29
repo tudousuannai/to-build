@@ -77,15 +77,17 @@ def review(folder, config):
         extracted = object_mask(folder/filename, plot, box, radius)
         counts[kind] = int(extracted.sum())
         targets[kind] |= extracted
-    valid = inside & ~(wall | cabinet | exclude)
+    partition = paint("partition") & ~wall if "partition" in config else np.zeros_like(wall)
+    solid = wall | partition
+    valid = inside & ~(solid | cabinet | exclude)
     masks = dict(floor=valid & ~bath, bath=valid & bath,
-                 cabinet=cabinet & ~wall & ~exclude, wall=wall, exclude=exclude & ~wall)
+                 cabinet=cabinet & ~solid & ~exclude, wall=wall, partition=partition, exclude=exclude & ~solid)
     out = Path(tempfile.mkdtemp(prefix="review-",dir=folder))
     surface = Image.new("RGB",(w,h),"white")
     for name, mask in masks.items():
         layer = Image.fromarray(mask)
         layer.save(out/(name+".png"))
-        if name!="exclude":
+        if name!="exclude" and mask.any():
             surface.paste(config["swatches"][name],(0,0,w,h),layer)
     proof = ImageChops.multiply(surface,Image.fromarray(lines).convert("RGB"))
     proof.thumbnail((3840,3840),Image.Resampling.LANCZOS)
@@ -93,7 +95,7 @@ def review(folder, config):
     proof.thumbnail((970,970),Image.Resampling.LANCZOS)
     proof.save(out/"small.png")
     report=dict(status="diagnostic",plot_box=box,wall_source="HATCH",
-                manual=[k for k in ("inside","bath","kitchen","cabinet","exclude") if config.get(k)],
+                manual=[k for k in ("inside","bath","kitchen","cabinet","exclude","partition") if config.get(k)],
                 extracted_pixels=counts,
                 pixels={k:int(v.sum()) for k,v in masks.items()})
     (out/"report.json").write_text(json.dumps(report,indent=2),encoding="utf8")

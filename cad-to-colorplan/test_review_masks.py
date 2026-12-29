@@ -49,3 +49,20 @@ class ReviewTests(unittest.TestCase):
             plane.putpixel((33,5),255)
             with self.assertRaisesRegex(ValueError,"错位"):
                 object_mask(path,plane,(0,0,80,40),1)
+
+    def test_partition_shadow_over_cabinet(self):
+        import numpy as np
+        from colorplan import composite
+        masks = {k:np.zeros((6,10),bool) for k in ("wall","partition","exclude","cabinet")}
+        masks["wall"][1,1] = True
+        masks["partition"][2,1] = True
+        masks["cabinet"][1:3,3:6] = True
+        style = dict(wall="black",partition="#999999",cabinet="#c8c8c8",
+                     shadow=dict(offset=[2,0],continuous=True,opacity=.5,blur=0,color="black"))
+        img = Image.new("RGB",(10,6),"white")
+        out = composite(img.copy(),img,masks,style)
+        self.assertEqual(out.getpixel((1,1)),(0,)*3)
+        self.assertEqual(out.getpixel((1,2)),(153,)*3)
+        for y in [1,2]:
+            self.assertEqual(out.getpixel((3,y)),(100,)*3)
+            self.assertEqual(out.getpixel((5,y)),(200,)*3)

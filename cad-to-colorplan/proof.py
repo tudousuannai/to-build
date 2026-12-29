@@ -24,7 +24,9 @@ def proof(review, config):
     occupied = np.zeros_like(lines, dtype=bool)
     masks = {}
     canvas = Image.new("RGB",(w,h),"white")
-    for name in ("wall","cabinet","exclude","floor","bath"):
+    for name in ("wall","partition","cabinet","exclude","floor","bath"):
+        if name=="partition" and name not in report["pixels"]:
+            continue
         with Image.open(review/(name+".png")) as layer:
             check(layer.mode=="1" and layer.size==(w,h), f"{name} 遮罩异常")
             mask=np.asarray(layer)
