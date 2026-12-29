@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from .delivery import export_bundle
 from .dxf import export_preview
-from .project_state import confirm, load, new_state, save, solve_current
+from .project_state import change_measurement, confirm, load, new_state, save, solve_current
 
 ROOT = Path(__file__).resolve().parents[1]
 FIELDS = ("东西净宽", "南北净深", "南墙厚", "东墙厚", "北墙厚", "西墙厚")
@@ -35,32 +35,51 @@ def collect(mode):
 
 
 def run(root):
-    print("量房求解器  |  1 矩形房间   2 阶梯房演示   3 导入量房 JSON   4 继续复核")
-    mode = input("请选择 1–4：").strip()
-    if mode == "4":
+    print("量房求解器  |  1 矩形房间   2 阶梯房演示   3 导入量房 JSON   4 继续复核   5 修正尺寸")
+    mode = input("请选择 1–5：").strip()
+    if mode in ("4", "5"):
         path = read_path()
-        state = load(path)
         folder = path.parent
+        if mode == "5" and path.name == "project.json" and folder.name == "delivery":
+            folder = folder.parent
+        elif path.name != "review.json":
+            raise ValueError("请选择 review.json，修正已出图项目时请选择 delivery 下的 project.json")
+        state = load(path)
         source = folder / "input.json"
-        if path.name != "review.json" or state["sketch_ref"] != str(source):
-            raise ValueError("请选择本工具生成的原目录中的 review.json")
+        if state["sketch_ref"] != str(source):
+            raise ValueError("请选择本工具生成的原目录中的项目")
         original = state["revisions"][state["current_revision"]]
         if json.loads(source.read_text(encoding="utf8")) != original:
             raise ValueError("输入记录已改变，请用选项 3 重新求解")
-        if (folder / "delivery").exists():
-            raise ValueError("本次结果已经出图，请查看 delivery 目录")
+        if path.name == "review.json" and (folder / "delivery").exists():
+            raise ValueError("本次已出图，修正时请用选项 5 打开 delivery 下的 project.json")
+        if mode == "5":
+            for row in original.get("measurement_records", original.get("measurements", [])):
+                print(row["id"], row.get("from"), "→", row.get("to"), row.get("value_mm"), "mm")
+            identifier = input("输入要修正的测量编号：").strip()
+            value = float(input("新的实测值（毫米）："))
+            if not math.isfinite(value) or value <= 0:
+                raise ValueError("请输入有效的正数")
+            state = change_measurement(state, identifier, "correct", value_mm=value)
+            project = state["revisions"][state["current_revision"]]
     elif mode in ("1", "2", "3"):
         project = collect(mode)
+    else:
+        raise ValueError("请使用菜单中的编号")
+
+    if mode != "4":
         root = root.resolve()
         root.mkdir(parents=True, exist_ok=True)
         folder = Path(mkdtemp(dir=root, prefix=datetime.now().strftime("%Y%m%d-%H%M%S-")))
         source = folder / "input.json"
         source.write_text(json.dumps(project, ensure_ascii=False, allow_nan=False, indent=2), encoding="utf8")
         print("本次目录", folder)
-        state = solve_current(new_state(project, sketch_ref=str(source)))
+        if mode == "5":
+            state["sketch_ref"] = str(source)
+        else:
+            state = new_state(project, sketch_ref=str(source))
+        state = solve_current(state)
         save(folder / "review.json", state)
-    else:
-        raise ValueError("请使用菜单中的编号")
 
     result = state["candidates"][state["current_candidate"]]["result"]
     print("状态", result["status"], "｜单位 mm｜实测 → 候选值，偏差及等级")

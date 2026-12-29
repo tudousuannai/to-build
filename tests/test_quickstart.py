@@ -36,3 +36,26 @@ class QuickStartTests(unittest.TestCase):
             with patch("builtins.input", side_effect=["4", review, "YES"]), self.assertRaises(ValueError):
                 run(Path(tmp))
             self.assertFalse((folder / "delivery").exists())
+
+    def test_correct_approved_job_and_resume_in_new_folder(self):
+        with TemporaryDirectory() as tmp, patch("builtins.print"):
+            with patch("builtins.input", side_effect=["2", "YES"]):
+                old = run(Path(tmp))
+            path = old / "delivery/project.json"
+            original = load(path)
+            before = {p: p.read_bytes() for p in old.rglob("*") if p.is_file()}
+            with patch("builtins.input", side_effect=["5", str(path), "M2", "1700", ""]):
+                new = run(Path(tmp))
+            self.assertNotEqual(old, new)
+            review = new / "review.json"
+            state = load(review)
+            self.assertIsNone(confirmed_candidate(state))
+            self.assertFalse((new / "delivery").exists())
+            self.assertEqual(state["history"][:original["version"]], original["history"])
+            self.assertIn(original["confirmation"], state["candidates"])
+            with patch("builtins.input", side_effect=["4", str(review), "YES"]):
+                run(Path(tmp))
+            result = confirmed_candidate(load(new / "delivery/project.json"))
+            self.assertEqual(next(m["value_mm"] for m in result["measurements"] if m["id"] == "M2"), 1700)
+            for file, data in before.items():
+                self.assertEqual(file.read_bytes(), data)
