@@ -20,6 +20,8 @@ def digest(path):
 
 
 def export(src, root, profile, console):
+    if not console.is_file() or console.name.lower()!="accoreconsole.exe" or "trueview" in str(console).lower():
+        raise ValueError("请配置完整 AutoCAD 的 accoreconsole.exe")
     x0,y0,x1,y1 = profile["window"]
     if not all(type(v) in (float,int) for v in (x0,y0,x1,y1)) or not (x0<x1 and y0<y1):
         raise ValueError("选区无效")
@@ -32,7 +34,7 @@ def export(src, root, profile, console):
     def draw(name):
         return f"""(draw "{name}.png" '({x0} {y0}) '({x1} {y1}))"""
     passes = {
-        "wall":[draw("plan"),'(command "_.ERASE" "_ALL" "_R" (ssget "_X" \'((0 . "HATCH"))) "")',draw("wall")],
+        "wall":['(command "_.DXFOUT" "scan.dxf" "")',draw("plan"),'(command "_.ERASE" "_ALL" "_R" (ssget "_X" \'((0 . "HATCH"))) "")',draw("wall")],
         "furniture":['(setq keep (ssadd))']+[f'(ssadd (handent "{h}") keep)' for h in ids]+
                     ['(command "_.ERASE" "_ALL" "_R" keep "")',draw("furniture")]}
     for name,commands in passes.items():
@@ -49,6 +51,9 @@ def export(src, root, profile, console):
             subprocess.run([str(console),"/isolate","ColorPlanProbe",str(work/"profile"),
                 "/i",str(copy),"/s",str(script)],cwd=work,stdout=log,stderr=subprocess.STDOUT,
                 timeout=120,check=True)
+        if name=="wall":
+            from cad_check import check_file
+            check_file(work/"scan.dxf",root/"audit.json",profile)
         for layer in (["plan","wall"] if name=="wall" else ["furniture"]):
             shutil.copyfile(work/(layer+".png"),root/(layer+".png"))
 
@@ -89,6 +94,9 @@ def generate(profile_path,source=None,cached=False,debug=False):
         shutil.copyfile(result/"proof.jpg",stage/(src.stem+"_彩平图.jpg"))
         shutil.copyfile(result/"preview.png",stage/"预览.png")
         report=json.loads((result/"report.json").read_text(encoding="utf8"))
+        if (root/"audit.json").is_file():
+            audit=json.loads((root/"audit.json").read_text(encoding="utf8"))
+            report["cad_warnings"]=audit["warnings"]
         report.update(seconds=round(time.monotonic()-start,2),cached=cached,source_sha256=profile["sha256"],
                       note="已套用人工复核区域，请检查窗沿、植物、家具和厨卫分界。")
         (stage/"检查记录.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf8")

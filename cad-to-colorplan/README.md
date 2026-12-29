@@ -70,3 +70,17 @@ hd.scr 使用 PublishToWeb PNG.pc3 的 5K 画幅，按层开关、固定窗口�
     python proof.py local/example/review-xxx local/example/style.json
 
 复用 review_masks.py 的输出及上一级 plan.png。配置沿用 wall、cabinet、shadow、floor.file、bath.file。两个素材必须按线稿裁切尺寸预先配准，试渲染不拉伸。shadow.continuous 为 true 时沿 offset 的方向连续生成墙影，留出投影边距后合成。每次新建目录，报告固定为 partial，标明使用了人工区域。此入口供案例复核，原始纹理及取样坐标仅在本地保留。
+
+### CAD 预检与技能审查
+
+在项目目录执行以下命令。输出文件必须为新路径，真实数据请放在 local 下。
+
+    python cad_check.py local/current.dxf local/audit.json --profile local/profile.json --baseline local/previous.dxf
+
+两个可选参数分别检查项目选区及家具、对照旧版模型空间。输出包含图层分类计数、块参照、圆和填充的句柄与近似包围盒、房间文字及纹理候选。候选不直接改变遮罩。对比只覆盖上述对象的记录字段，不能证明几何或图纸完全相同。不要按坐标合并重叠对象。DWG 全量模式在隔离副本上先 DXFOUT，在家具导出之前检查结果。--debug 保留 audit.json。快速模式继续校验源图和 PNG 摘要，不重做 DXF 盘点。
+
+审查范围为上游 SKILL.md 及选定源码，项目独立实现，未安装或执行第三方 Skill。
+
+- [CAD Edit](https://github.com/xy425yi/claude-cad-skill/tree/main/skills/cad-edit) 的 scripts/core.py 提供控制台编排参考。仓库 MIT。排除 TrueView，沿用副本隔离及超时，不使用其关闭 SECURELOAD 的脚本。
+- [CAD Drawings](https://github.com/numikel/cad-drawings/tree/main/skills/cad-drawings) 的 scripts/cad.py、cadlib/qa.py 和 dxf.py 提供检查和版本比较参考。仓库 MIT。保留本机控制台工作流，不启用 COM 或写图操作。
+- [DXF Design Data](https://github.com/dewalt-1/dxf-design-data) 的 scripts/extract_dxf.py 提供结构化提取参考。检查时未找到根目录 LICENSE，未移植源码。按照住宅图纸使用毫米和中文标签，未引入工业柱网假设。
