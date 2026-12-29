@@ -1,7 +1,7 @@
 """Interactive offline entry point for local survey projects."""
 from datetime import datetime
 import json
-import math
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from tempfile import mkdtemp
 from uuid import uuid4
@@ -18,6 +18,21 @@ def read_path():
     return Path(input("请输入文件路径，可拖入文件后按回车：").strip().strip('"')).resolve(strict=True)
 
 
+def measurement(text):
+    try:
+        exact = Decimal(text.strip())
+    except InvalidOperation as error:
+        raise ValueError("请输入毫米数值") from error
+    if not exact.is_finite() or exact <= 0:
+        raise ValueError("尺寸必须是有限正数")
+    if text.strip().isdecimal():
+        return int(text)
+    value = float(exact)
+    if Decimal(str(value)) != exact:
+        raise ValueError("该读数无法按输入精度保存，请核对")
+    return value
+
+
 def collect(mode):
     if mode == "3":
         path = read_path()
@@ -27,10 +42,7 @@ def collect(mode):
     if mode == "1":
         project.pop("sketch", None)
         for label, row in zip(FIELDS, project["measurements"], strict=True):
-            value = float(input(label + "（毫米）："))
-            if not math.isfinite(value) or value <= 0:
-                raise ValueError("尺寸必须为正数，单位为毫米")
-            row["value_mm"] = value
+            row["value_mm"] = measurement(input(label + "（毫米）："))
     return project
 
 
@@ -57,9 +69,7 @@ def run(root):
             for row in original.get("measurement_records", original.get("measurements", [])):
                 print(row["id"], row.get("from"), "→", row.get("to"), row.get("value_mm"), "mm")
             identifier = input("输入要修正的测量编号：").strip()
-            value = float(input("新的实测值（毫米）："))
-            if not math.isfinite(value) or value <= 0:
-                raise ValueError("请输入有效的正数")
+            value = measurement(input("新的实测值（毫米）："))
             state = change_measurement(state, identifier, "correct", value_mm=value)
             project = state["revisions"][state["current_revision"]]
     elif mode in ("1", "2", "3"):

@@ -59,3 +59,11 @@ class QuickStartTests(unittest.TestCase):
             self.assertEqual(next(m["value_mm"] for m in result["measurements"] if m["id"] == "M2"), 1700)
             for file, data in before.items():
                 self.assertEqual(file.read_bytes(), data)
+
+    def test_input_never_silently_rounds(self):
+        from survey_solver.quickstart import measurement
+        self.assertEqual(measurement("9007199254740993"), 9007199254740993)
+        self.assertEqual(measurement("120.25"), 120.25)
+        for text in ("12.0000000000000001", "NaN", "Infinity", "0", "-1", ""):
+            with self.assertRaises(ValueError):
+                measurement(text)
