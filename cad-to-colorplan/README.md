@@ -88,3 +88,7 @@ hd.scr 使用 PublishToWeb PNG.pc3 的 5K 画幅，按层开关、固定窗口�
 ### 双墙色与厨卫分区
 
 复核配置的 partition 多边形记录普通墙，按已确认墙线标注，须避开门窗洞口。wall 为已核对的实填墙，重叠时实填墙优先。两类墙的投影覆盖地面和柜体底色，线稿置顶。淋浴区纳入 bath，勿列入 exclude。颜色分别由 style 和审查 swatches 的 wall、partition 设置。图例分类仅用于彩平表现。
+
+### 台面与池体
+
+厨房、洗衣房台面和冰箱位在标记配置 unpainted 中按多边形留白。basins 每项为 [[x,y],[左,上,右,下]]，均为 viewport 坐标。选择台盆、水槽或浴缸内部白底点，检查框须覆盖池沿。按原图闭合轮廓填充，触框则中止。蓝色由 swatches.water 和 style.water 配置，试稿采用 #A8D9EF。龙头、排水口及原有线稿保留。

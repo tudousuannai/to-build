@@ -66,3 +66,19 @@ class ReviewTests(unittest.TestCase):
         for y in [1,2]:
             self.assertEqual(out.getpixel((3,y)),(100,)*3)
             self.assertEqual(out.getpixel((5,y)),(200,)*3)
+
+    def test_basin_rim_drain_and_leak(self):
+        from review_masks import basin_mask
+        import numpy as np
+        lines = np.full((20,20),255,np.uint8)
+        lines[3:17,3:17]=0
+        lines[4:16,4:16]=255
+        lines[8:12,8:12]=0
+        lines[9:11,9:11]=255
+        seeds=[([6,6],[1,1,19,19])]
+        mask=basin_mask(lines,seeds,np.ones(2))
+        self.assertTrue(mask[6,6])
+        self.assertFalse(mask[3,4] or mask[10,10] or mask[1,1])
+        lines[3,6]=255
+        with self.assertRaisesRegex(ValueError,"未闭合"):
+            basin_mask(lines,seeds,np.ones(2))

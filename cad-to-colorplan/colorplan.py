@@ -127,6 +127,8 @@ def composite(canvas, lines, masks, style):
     canvas.paste(style["wall"], (0,0,w,h), Image.fromarray(masks["wall"]))
     if "partition" in masks and masks["partition"].any():
         canvas.paste(style["partition"], (0,0,w,h), Image.fromarray(masks["partition"]))
+    if "water" in masks:
+        canvas.paste(style["water"], (0,0,w,h), Image.fromarray(masks["water"]))
     return ImageChops.multiply(canvas, lines)
 
 

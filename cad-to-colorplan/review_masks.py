@@ -32,6 +32,24 @@ def object_mask(path, plot, box, radius):
     return plane[trim:-trim,trim:-trim] != 2
 
 
+def basin_mask(lines, seeds, scale):
+    """Fill only enclosed white pixels, rejecting leaks at each local guard box."""
+    water = np.zeros(lines.shape, dtype=bool)
+    h, w = lines.shape
+    for point, bounds in seeds:
+        x,y = np.rint(np.asarray(point)*scale).astype(int)
+        l,t,r,b = np.rint(np.asarray(bounds)*np.tile(scale,2)).astype(int)
+        if not (0 <= l < x < r <= w and 0 <= t < y < b <= h and lines[y,x]==255):
+            raise ValueError("池体点位或检查范围无效")
+        crop = lines[t:b,l:r].copy()
+        cv2.floodFill(crop,None,(int(x-l),int(y-t)),0,flags=4)
+        fill = (crop==0) & (lines[t:b,l:r]==255)
+        if fill[[0,-1],:].any() or fill[:,[0,-1]].any():
+            raise ValueError(f"池体未闭合 {point}")
+        water[t:b,l:r] |= fill
+    return water
+
+
 def review(folder, config):
     with Image.open(folder/"plan.png") as src, Image.open(folder/"wall.png") as aux:
         if src.size != aux.size:
@@ -79,9 +97,17 @@ def review(folder, config):
         targets[kind] |= extracted
     partition = paint("partition") & ~wall if "partition" in config else np.zeros_like(wall)
     solid = wall | partition
+    if config.get("unpainted"):
+        exclude |= paint("unpainted")
+    water = basin_mask(lines, config.get("basins", []), scale)
+    if (water & solid).any():
+        raise ValueError("池体与墙体冲突")
+    exclude |= water
     valid = inside & ~(solid | cabinet | exclude)
     masks = dict(floor=valid & ~bath, bath=valid & bath,
-                 cabinet=cabinet & ~solid & ~exclude, wall=wall, partition=partition, exclude=exclude & ~solid)
+                 cabinet=cabinet & ~solid & ~exclude, wall=wall, partition=partition, exclude=exclude & ~solid & ~water)
+    if water.any():
+        masks["water"] = water
     out = Path(tempfile.mkdtemp(prefix="review-",dir=folder))
     surface = Image.new("RGB",(w,h),"white")
     for name, mask in masks.items():
@@ -95,7 +121,7 @@ def review(folder, config):
     proof.thumbnail((970,970),Image.Resampling.LANCZOS)
     proof.save(out/"small.png")
     report=dict(status="diagnostic",plot_box=box,wall_source="HATCH",
-                manual=[k for k in ("inside","bath","kitchen","cabinet","exclude","partition") if config.get(k)],
+                manual=[k for k in ("inside","bath","kitchen","cabinet","exclude","partition","unpainted","basins") if config.get(k)],
                 extracted_pixels=counts,
                 pixels={k:int(v.sum()) for k,v in masks.items()})
     (out/"report.json").write_text(json.dumps(report,indent=2),encoding="utf8")
