@@ -6,6 +6,7 @@ from pathlib import Path
 
 import ezdxf
 from ezdxf import bbox
+from wall_doors import door_swings
 
 
 def inspect_dxf(source, profile=None):
@@ -63,7 +64,7 @@ def inspect_dxf(source, profile=None):
         if not fills or any(p!="SOLID" for p in fills):
             errors.append("选区缺少实体填充或混有图案填充，需复核墙体")
     return dict(units=doc.units, entities=len(model), layers=dict(counts), objects=objects,
-                rooms=rooms, errors=errors, warnings=warnings)
+                rooms=rooms, swing_candidates=list(door_swings(model)) if doc.units == 4 else [], errors=errors, warnings=warnings)
 
 
 def compare(old, new):
