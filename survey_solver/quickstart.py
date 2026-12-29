@@ -48,16 +48,30 @@ STEP_FIELDS = {
 }
 
 
-def collect_step(project):
-    print("南墙内侧齐平，外侧分两段。洞口位于东段，洞深随东段墙厚。")
-    print("以西南内角为原点，向东为正。M2 锁定分界位置。")
+TWO_ROOM_FIELDS = {
+    "M1": "西房净宽", "M2": "中间隔墙厚", "M3": "东房净宽",
+    "M4": "西外墙厚", "M5": "东外墙厚", "M6": "两房共同净深",
+    "M7": "南外墙厚", "M8": "北外墙厚",
+    "M9": "西外墙内面到东外墙内面总跨（含隔墙，未独立实测可回车）",
+}
+THREE_ROOM_FIELDS = {
+    "M1": "西房净宽", "M2": "南北向隔墙厚",
+    "M3": "东西外墙内面间总跨（含隔墙，锁定）",
+    "M4": "西外墙厚", "M5": "东外墙厚",
+    "M6": "东南房净深", "M7": "东西向隔墙厚",
+    "M8": "南北外墙内面间总跨（含隔墙，锁定）",
+    "M9": "南外墙厚", "M10": "北外墙厚",
+}
+
+
+def collect_layout(project, fields, optional=None):
     project["datum"] = {"point": "P1", "x": 0, "y": 0}
     template = {row["id"]: row for row in project["measurements"]}
     readings = []
-    for identifier, label in STEP_FIELDS.items():
+    for identifier, label in fields.items():
         while True:
             text = input(f"{identifier} {label} [mm]：").strip()
-            if not text and identifier == "M5":
+            if not text and identifier == optional:
                 break
             try:
                 value = measurement(text)
@@ -73,20 +87,31 @@ def collect(mode):
     if mode == "3":
         path = read_path()
     else:
-        path = ROOT / "examples" / ("rectangle.json" if mode == "1" else "step-opening.json")
+        templates = {"1": "rectangle", "2": "step-opening", "6": "step-opening",
+                     "7": "two-rooms", "8": "three-rooms"}
+        path = ROOT / "examples" / (templates[mode] + ".json")
     project = json.loads(path.read_text(encoding="utf-8-sig"))
     if mode == "1":
         project.pop("sketch", None)
         for label, row in zip(FIELDS, project["measurements"], strict=True):
             row["value_mm"] = measurement(input(label + "（毫米）："))
     elif mode == "6":
-        collect_step(project)
+        print("南墙内侧齐平，外侧分两段。洞口位于东段，洞深随东段墙厚。")
+        print("以西南内角为原点，向东为正。M2 锁定分界位置。")
+        collect_layout(project, STEP_FIELDS, "M5")
+    elif mode == "7":
+        print("西、东两房并排，共用一面南北向隔墙，两房南北内墙面齐平。")
+        collect_layout(project, TWO_ROOM_FIELDS, "M9")
+    elif mode == "8":
+        print("西侧一间，东侧分南北两间。M3、M8 为锁定总跨，均量至外墙内面。")
+        collect_layout(project, THREE_ROOM_FIELDS)
     return project
 
 
 def run(root):
     print("量房求解器  |  1 矩形房间   2 阶梯房演示   3 导入量房 JSON   4 继续复核   5 修正尺寸   6 阶梯房实测")
-    mode = input("请选择 1–6：").strip()
+    print("              7 双房共墙   8 三房 T 形隔墙")
+    mode = input("请选择 1–8：").strip()
     if mode in ("4", "5"):
         path = read_path()
         folder = path.parent
@@ -110,7 +135,7 @@ def run(root):
             value = measurement(input("新的实测值（毫米）："))
             state = change_measurement(state, identifier, "correct", value_mm=value)
             project = state["revisions"][state["current_revision"]]
-    elif mode in ("1", "2", "3", "6"):
+    elif mode in ("1", "2", "3", "6", "7", "8"):
         project = collect(mode)
     else:
         raise ValueError("请使用菜单中的编号")

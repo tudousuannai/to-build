@@ -1,0 +1,216 @@
+{
+  "units": "mm",
+  "datum": {
+    "point": "P1",
+    "x": 0,
+    "y": 0
+  },
+  "layout": {
+    "walls": [
+      {
+        "id": "W1",
+        "inner": [
+          "P1",
+          "P2",
+          "P3",
+          "P4"
+        ],
+        "outer": [
+          "P15",
+          "P16"
+        ],
+        "direction": "horizontal",
+        "outer_side": "negative"
+      },
+      {
+        "id": "W2",
+        "inner": [
+          "P4",
+          "P5",
+          "P6",
+          "P7"
+        ],
+        "outer": [
+          "P16",
+          "P17"
+        ],
+        "direction": "vertical",
+        "outer_side": "positive"
+      },
+      {
+        "id": "W3",
+        "inner": [
+          "P7",
+          "P8",
+          "P9",
+          "P10"
+        ],
+        "outer": [
+          "P17",
+          "P18"
+        ],
+        "direction": "horizontal",
+        "outer_side": "positive"
+      },
+      {
+        "id": "W4",
+        "inner": [
+          "P10",
+          "P1"
+        ],
+        "outer": [
+          "P18",
+          "P15"
+        ],
+        "direction": "vertical",
+        "outer_side": "negative"
+      },
+      {
+        "id": "W5",
+        "inner": [
+          "P2",
+          "P9"
+        ],
+        "outer": [
+          "P3",
+          "P13",
+          "P14",
+          "P8"
+        ],
+        "direction": "vertical",
+        "outer_side": "positive"
+      },
+      {
+        "id": "W6",
+        "inner": [
+          "P13",
+          "P5"
+        ],
+        "outer": [
+          "P14",
+          "P6"
+        ],
+        "direction": "horizontal",
+        "outer_side": "positive"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "R1",
+        "boundary": [
+          "P1",
+          "P2",
+          "P9",
+          "P10"
+        ]
+      },
+      {
+        "id": "R2",
+        "boundary": [
+          "P3",
+          "P4",
+          "P5",
+          "P13"
+        ]
+      },
+      {
+        "id": "R3",
+        "boundary": [
+          "P14",
+          "P6",
+          "P7",
+          "P8"
+        ]
+      }
+    ]
+  },
+  "measurements": [
+    {
+      "id": "M1",
+      "axis": "x",
+      "from": "P1",
+      "to": "P2",
+      "value_mm": 3000,
+      "kind": "clear"
+    },
+    {
+      "id": "M2",
+      "axis": "x",
+      "from": "P2",
+      "to": "P3",
+      "value_mm": 120,
+      "kind": "thickness"
+    },
+    {
+      "id": "M3",
+      "axis": "x",
+      "from": "P1",
+      "to": "P4",
+      "value_mm": 5000,
+      "kind": "span",
+      "confidence": "locked"
+    },
+    {
+      "id": "M4",
+      "axis": "x",
+      "from": "P15",
+      "to": "P1",
+      "value_mm": 120,
+      "kind": "thickness"
+    },
+    {
+      "id": "M5",
+      "axis": "x",
+      "from": "P4",
+      "to": "P16",
+      "value_mm": 120,
+      "kind": "thickness"
+    },
+    {
+      "id": "M6",
+      "axis": "y",
+      "from": "P1",
+      "to": "P5",
+      "value_mm": 2000,
+      "kind": "clear"
+    },
+    {
+      "id": "M7",
+      "axis": "y",
+      "from": "P5",
+      "to": "P6",
+      "value_mm": 120,
+      "kind": "thickness"
+    },
+    {
+      "id": "M8",
+      "axis": "y",
+      "from": "P1",
+      "to": "P10",
+      "value_mm": 4120,
+      "kind": "span",
+      "confidence": "locked"
+    },
+    {
+      "id": "M9",
+      "axis": "y",
+      "from": "P15",
+      "to": "P1",
+      "value_mm": 120,
+      "kind": "thickness"
+    },
+    {
+      "id": "M10",
+      "axis": "y",
+      "from": "P10",
+      "to": "P18",
+      "value_mm": 120,
+      "kind": "thickness"
+    }
+  ],
+  "config": {
+    "preferences": {
+      "enabled": false
+    }
+  }
+}

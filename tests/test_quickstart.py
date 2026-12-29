@@ -98,3 +98,36 @@ class QuickStartTests(unittest.TestCase):
                 result = state["candidates"][state["current_candidate"]]["result"]
                 self.assertEqual(result["status"], "candidate" if width == "900" else "invalid_geometry")
                 self.assertFalse((folder / "delivery").exists())
+
+    def test_two_room_shared_wall_and_optional_span(self):
+        with TemporaryDirectory() as tmp, patch("builtins.print"):
+            values = ["3100", "140", "2800", "150", "180", "3500", "200", "220"]
+            for span in ("", "6040"):
+                with patch("builtins.input", side_effect=["7", *values, span, "YES"]):
+                    folder = run(Path(tmp))
+                state = load(folder / "delivery/project.json")
+                result = confirmed_candidate(state)
+                self.assertEqual(len(result["rooms"]), 2)
+                self.assertEqual(len(result["walls"]), 5)
+                self.assertEqual(result["points"]["P2"], [3100, 0])
+                self.assertEqual(result["points"]["P8"], [3240, 3500])
+                self.assertEqual(result["points"]["P4"], [6040, 0])
+                self.assertEqual(len(result["measurements"]), 9 if span else 8)
+                self.assertEqual(result["walls"]["W5"]["thickness_mm"], 140)
+
+    def test_three_rooms_locked_spans_and_invalid_split(self):
+        with TemporaryDirectory() as tmp, patch("builtins.print"):
+            for width in ("5300", "3000"):
+                values = ["3100", "140", width, "130", "180", "2100", "150", "4500", "160", "120"]
+                with patch("builtins.input", side_effect=["8", *values, "YES"]):
+                    folder = run(Path(tmp))
+                if width == "3000":
+                    self.assertFalse((folder / "delivery").exists())
+                    continue
+                result = confirmed_candidate(load(folder / "delivery/project.json"))
+                self.assertEqual(len(result["rooms"]), 3)
+                self.assertEqual(result["points"]["P14"], [3240, 2250])
+                self.assertEqual(result["points"]["P7"], [5300, 4500])
+                for row in result["measurements"]:
+                    if row["id"] in ("M3", "M8"):
+                        self.assertEqual(row["confidence"], "locked")
