@@ -1,0 +1,4 @@
+interface:
+  display_name: "室内 CAD 彩平"
+  short_description: "检查住宅图纸的墙体、门洞与柜体，按公司规则生成和复核彩平图"
+  default_prompt: "使用 $cad-colorplan 检查这份住宅 DXF 并生成彩平试稿。"

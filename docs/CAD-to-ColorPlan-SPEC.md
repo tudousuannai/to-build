@@ -230,3 +230,10 @@
 本文件为 To Spec 阶段交付。需求已经确认，实测参数和样本验证尚未完成。下一阶段为 To Tickets：将本规格拆分为带依赖关系的可测试任务，优先完成真实样本端到端最小路径。当前未指定本项目 GitHub 仓库、Issue tracker 或标签体系，未发布 Issue；如果未来需要按 Matt Pocock 原版流程直接发布到项目跟踪器，先在目标仓库运行 /setup-matt-pocock-skills 并确认目标及标签，再发布。此处沿用用户之前先交付 Markdown 规格、再生成 Tickets 的本地前期流程。
 
 流程参考：Matt Pocock skills 的 to-spec（https://github.com/mattpocock/skills/blob/main/skills/engineering/to-spec/SKILL.md），包括问题、解决方案、用户故事、实施决策、测试决策、范围外及后续说明。本文未创建或修改任何 GitHub 仓库。
+
+## 已确认的彩平表现补充（第三版）
+
+- D04 / D10 / A05：客卫以关闭门扇所在的门槛中线分色，门外独立干区按普通地面。洗衣房地面不套柜体色。
+- D06 / D07 / A08：墙影覆盖柜体。厨房、洗衣房台面和冰箱位保持白底，保留边界及设备文字。
+- D08 / D12 / A10：洗手池、洗菜池、洗衣池及浴缸内圈填浅蓝 #A8D9EF。保留龙头、排水口和池沿，马桶及洗衣机不填蓝。闭合检查失败时停止该次出图并提示。
+- [彩平项目 Skill](../.agents/skills/cad-colorplan/SKILL.md) 记录当前已确认的画法和复核步骤。
