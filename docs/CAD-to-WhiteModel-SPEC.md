@@ -1,3 +1,5 @@
+> **2026-12-29 增强版正式立项：** [CAD-to-WhiteModel Enhanced V1.0](CAD-to-WhiteModel-Enhanced-SPEC.md)（#147）覆盖本规格中冲突的家具极简形状、识别、配置和资产/支撑假设。原建筑、打印、部署要求及验收门禁保留。具体任务安排以 #104、#147 最新计划为准。
+
 # CAD-to-WhiteModel — 项目规格（Spec）
 
 - 版本：v1.0
