@@ -33,6 +33,42 @@ def measurement(text):
     return value
 
 
+STEP_FIELDS = {
+    "M1": "东西净宽",
+    "M2": "西南内角至南墙变厚处的距离（锁定）",
+    "M3": "西墙厚",
+    "M4": "东墙厚",
+    "M5": "东西外总宽（未实测直接回车跳过）",
+    "M6": "南墙西段厚",
+    "M7": "南墙东段厚",
+    "M8": "南北净深",
+    "M9": "北墙厚",
+    "M10": "从南墙分界向东至洞口西边的距离",
+    "M11": "洞口净宽",
+}
+
+
+def collect_step(project):
+    print("南墙内侧齐平，外侧分两段。洞口位于东段，洞深随东段墙厚。")
+    print("以西南内角为原点，向东为正。M2 锁定分界位置。")
+    project["datum"] = {"point": "P1", "x": 0, "y": 0}
+    template = {row["id"]: row for row in project["measurements"]}
+    readings = []
+    for identifier, label in STEP_FIELDS.items():
+        while True:
+            text = input(f"{identifier} {label} [mm]：").strip()
+            if not text and identifier == "M5":
+                break
+            try:
+                value = measurement(text)
+            except ValueError as error:
+                print(error)
+                continue
+            readings.append({**template[identifier], "value_mm": value})
+            break
+    project["measurements"] = readings
+
+
 def collect(mode):
     if mode == "3":
         path = read_path()
@@ -43,12 +79,14 @@ def collect(mode):
         project.pop("sketch", None)
         for label, row in zip(FIELDS, project["measurements"], strict=True):
             row["value_mm"] = measurement(input(label + "（毫米）："))
+    elif mode == "6":
+        collect_step(project)
     return project
 
 
 def run(root):
-    print("量房求解器  |  1 矩形房间   2 阶梯房演示   3 导入量房 JSON   4 继续复核   5 修正尺寸")
-    mode = input("请选择 1–5：").strip()
+    print("量房求解器  |  1 矩形房间   2 阶梯房演示   3 导入量房 JSON   4 继续复核   5 修正尺寸   6 阶梯房实测")
+    mode = input("请选择 1–6：").strip()
     if mode in ("4", "5"):
         path = read_path()
         folder = path.parent
@@ -72,7 +110,7 @@ def run(root):
             value = measurement(input("新的实测值（毫米）："))
             state = change_measurement(state, identifier, "correct", value_mm=value)
             project = state["revisions"][state["current_revision"]]
-    elif mode in ("1", "2", "3"):
+    elif mode in ("1", "2", "3", "6"):
         project = collect(mode)
     else:
         raise ValueError("请使用菜单中的编号")

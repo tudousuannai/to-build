@@ -67,3 +67,34 @@ class QuickStartTests(unittest.TestCase):
         for text in ("12.0000000000000001", "NaN", "Infinity", "0", "-1", ""):
             with self.assertRaises(ValueError):
                 measurement(text)
+
+    def test_manual_step_input_uses_field_values_and_confirmed_opening(self):
+        with TemporaryDirectory() as tmp, patch("builtins.print"):
+            values = ["4200", "1600", "140", "180", "4520", "125", "200", "3100", "150", "350", "980"]
+            with patch("builtins.input", side_effect=["6", *values, "YES"]):
+                folder = run(Path(tmp))
+            raw = json.loads((folder / "input.json").read_text(encoding="utf8"))
+            self.assertEqual([r["value_mm"] for r in raw["measurements"]], list(map(int, values)))
+            self.assertEqual(raw["measurements"][1]["confidence"], "locked")
+            result = confirmed_candidate(load(folder / "delivery/project.json"))
+            points = result["points"]
+            self.assertEqual(points["P1"], [0, 0])
+            self.assertEqual(points["P2"], [1600, 0])
+            self.assertEqual(points["P21"], [1950, -200])
+            self.assertEqual(points["P22"], [2930, -200])
+            self.assertEqual(points["P23"], [2930, 0])
+            self.assertEqual(points["P24"], [1950, 0])
+
+    def test_step_without_span_never_invents_reading_and_blocks_overrun(self):
+        with TemporaryDirectory() as tmp, patch("builtins.print"):
+            for width in ("900", "1900"):
+                inputs = ["6", "3000", "1500", "120", "120", "", "120", "173",
+                          "2400", "120", "250", width]
+                with patch("builtins.input", side_effect=inputs + [""]):
+                    folder = run(Path(tmp))
+                raw = json.loads((folder / "input.json").read_text(encoding="utf8"))
+                self.assertNotIn("M5", [r["id"] for r in raw["measurements"]])
+                state = load(folder / "review.json")
+                result = state["candidates"][state["current_candidate"]]["result"]
+                self.assertEqual(result["status"], "candidate" if width == "900" else "invalid_geometry")
+                self.assertFalse((folder / "delivery").exists())
